@@ -88,7 +88,7 @@ make up                 # full local stack (pg/mlflow/prometheus/grafana)
 
 `make help` lists every target.
 
-## Definition of done (Phase 1)
+## Quality gate
 
 All green on a clean clone:
 
@@ -190,12 +190,10 @@ make drift             # KS+PSI gate + Evidently HTML report
 
 - **Deploy** — the HF Space is model-free and pulls the production
   model from a remote MLflow registry at startup via a tolerant
-  warmup (ADR 0011); supply `PP_MLFLOW__TRACKING_URI` (+ optional
-  registry/model/stage) as Space secrets.
-
-**Operator-only (no code left):** stand up the hosted MLflow server
-and set the HF Space secrets; the deploy workflow already pushes the
-image-config repo when `HF_TOKEN`/`HF_SPACE_ID` are present.
+  warmup (ADR 0011). `PP_MLFLOW__TRACKING_URI` (+ optional
+  registry/model/stage) is configured as a Space secret; the
+  `deploy-spaces.yml` workflow rebuilds the Space image on every tag
+  push using `HF_TOKEN`/`HF_SPACE_ID` GitHub Secrets.
 
 ## License
 
