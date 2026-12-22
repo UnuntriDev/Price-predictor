@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
 
 from price_predictor.config.settings import APISettings, MLflowSettings
@@ -125,8 +126,10 @@ def test_asgi_composition_root_builds_a_live_app() -> None:
     assert resp.status_code == 200
 
 
-def test_startup_warmup_is_tolerant_of_registry_outage() -> None:
+def test_startup_warmup_is_tolerant_of_registry_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     # ADR 0011: registry down at startup -> app still healthy; /predict 503.
+    # MLflow's default 7 retries back off for 4 minutes per call.
+    monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
     predictor = ModelBackedPredictor(
         MLflowModelRegistry(MLflowSettings(tracking_uri="http://127.0.0.1:1")),
         model_name="price-predictor",

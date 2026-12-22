@@ -1,8 +1,7 @@
 name: Deploy to Hugging Face Spaces
 
-# Manual by default. Becomes a real CD trigger once a model is registered
-# in Phase 2; the job no-ops (does not fail) when HF secrets are absent so
-# forks and PRs stay green.
+# Runs on v* tags or by hand, and only after CI passes on the same commit.
+# The deploy job is a no-op when the HF secrets are absent, e.g. in forks.
 
 on:
   workflow_dispatch:
@@ -13,7 +12,11 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: ci
     name: Push image-config repo to the Space
     runs-on: ubuntu-latest
     env:
