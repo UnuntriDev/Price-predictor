@@ -1,8 +1,8 @@
 """Feature pipeline for the Kaggle dataset (ADR 0014).
 
 fit learns medians; transform imputes (numeric→median, bool→False,
-categorical→"missing") and emits exactly the modelled columns —
-target/ids stripped to keep leakage out.
+categorical→"missing") and emits exactly the modelled columns.
+Target and ids are dropped to keep leakage out.
 """
 
 from __future__ import annotations

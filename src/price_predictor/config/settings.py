@@ -13,7 +13,7 @@ from price_predictor.domain.enums import ModelStage
 
 
 class MLflowSettings(BaseModel):
-    """Tracking/registry URIs (ADR 0003 — defaults to local SQLite)."""
+    """Tracking/registry URIs (ADR 0003), local SQLite by default."""
 
     tracking_uri: str = "sqlite:///mlflow.db"
     registry_uri: str | None = None
@@ -61,5 +61,5 @@ class Settings(BaseSettings):
 
 
 def get_settings() -> Settings:
-    """Build fresh from env. Not cached — callers own lifetime."""
+    """Build fresh from env. Not cached, so callers keep the result."""
     return Settings()

@@ -1,26 +1,22 @@
-# 2. Split config: pydantic-settings for env, Hydra for experiments
+# 2. Settings from the environment, model parameters from Hydra
 
 - Status: accepted
-- Date: 2026-05-18
+- Date: 2026-05-18, amended 2026-12-22
 
 ## Context
 
-The project has two very different kinds of configuration: deployment
-environment + secrets (tracking URI, model stage) and experiment
-composition (which model, which parameters). Forcing both into
-one tool makes each awkward.
+There are two kinds of configuration. The registry address and the model
+stage differ between a laptop and the demo. Model parameters differ
+between experiments and belong in version control.
 
 ## Decision
 
-- **pydantic-settings** owns the runtime environment: validated, typed,
-  `PP_`-prefixed.
-- **Hydra** owns the choice of model and its parameters: `configs/model`,
-  with CLI overrides such as `model=lightgbm`.
-
-They never read each other's sources. `compose_config()` is the only
-Hydra seam; `get_settings()` is the only environment seam.
+- pydantic-settings reads `PP_` environment variables and `.env`.
+- Hydra reads `configs/model` and accepts overrides such as
+  `model=lightgbm`.
 
 ## Consequences
 
-- Secrets never live in YAML; experiments never live in env vars.
-- Two config entrypoints to learn — documented in the README and code.
+- Experiments are reviewable as YAML, and addresses never end up there.
+- Two tools for a small project. Hydra earns its place only through
+  overrides, and a plain YAML file would also work.

@@ -1,26 +1,23 @@
-# 10. Model promotion: manual gate with automated recommendation
+# 10. A person promotes models
 
 - Status: accepted
-- Date: 2026-05-19
+- Date: 2026-05-19, amended 2026-12-22
 
 ## Context
 
-A new training run produces a candidate model version. Promotion to
-`production` can be fully automated (on metric improvement) or fully
-manual. Fully automated risks shipping a regression that metrics didn't
-catch; fully manual loses the signal of *which* run is worth shipping.
+Promoting every model with a better score is risky, because the score
+can be wrong. Promoting by hand without a comparison is guesswork.
 
 ## Decision
 
-**Manual promotion gate with an automated recommendation.** The pipeline
-evaluates the candidate against the current production model and emits a
-recommendation (promote / hold) with the metric delta; a human performs
-the actual stage transition with `make promote VERSION=n`.
+`make train` compares the new model with the one in production and
+prints promote or hold. A person decides and runs
+`make promote VERSION=n`.
 
 ## Consequences
 
-- A human owns the production-impacting action.
 - Promoting a version archives the previous one, so promoting an older
   version is the rollback.
-- The recommendation makes the decision fast and evidence-based.
-- `make train` prints the recommendation; nothing else surfaces it.
+- The advice assumes both models were scored the same way. After the
+  switch to splitting by listing it said hold, although the lower error
+  of the old model came from leakage. This is why a person decides.

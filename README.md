@@ -1,181 +1,94 @@
-# PricePredictor
+# Price Predictor
 
-[![Live demo on HF Spaces](https://img.shields.io/badge/demo-HF%20Space-yellow?logo=huggingface)](https://huggingface.co/spaces/Ununtri/price-predictor)
-[![MLflow tracking on DagsHub](https://img.shields.io/badge/MLflow-DagsHub-blue?logo=mlflow)](https://dagshub.com/UnuntriDev/Price-predictor.mlflow)
+[![Live demo](https://img.shields.io/badge/demo-Hugging%20Face-yellow?logo=huggingface)](https://huggingface.co/spaces/Ununtri/price-predictor)
+[![MLflow on DagsHub](https://img.shields.io/badge/MLflow-DagsHub-blue?logo=mlflow)](https://dagshub.com/UnuntriDev/Price-predictor.mlflow)
 [![CI](https://github.com/UnuntriDev/Price-predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/UnuntriDev/Price-predictor/actions/workflows/ci.yml)
 
-**End-to-end MLOps pipeline that predicts Polish apartment prices from
-the public Kaggle dataset** — versioned data, validated contracts,
-training with conformal intervals and experiment tracking, a
-registry-backed inference API, a Streamlit demo, and drift monitoring.
-Built to portfolio quality: strict typing, a swappable model
-registry, and a reproducible toolchain.
+Estimates the asking price of an apartment in 15 Polish cities and gives
+a 90% prediction interval. The repo covers the whole path: data
+validation, training, a model registry, an API, a web form and
+deployment.
 
-The live demo Space pulls the production model from a public **DagsHub
-MLflow** registry at startup (ADR 0011 wired); the same artefact is
-trained from the **DVC-pinned** Kaggle snapshot (`data/raw.dvc`).
+**[Try the demo](https://huggingface.co/spaces/Ununtri/price-predictor)**
+(the form is in Polish).
 
-> **Status: Phase 2 — implemented.** The loop runs end to end:
-> `make data → train (+ conformal) → MLflow register → promote → serve
-> /predict → drift gate + Evidently report`. Strict typing, tests, and CI are
-> green.
+## Results
 
-## Data Source & Ethics
+| | MAE | RMSE | MAPE | R² |
+|---|---:|---:|---:|---:|
+| Model (XGBoost) | **92,139 PLN** | 141,526 PLN | 11.8% | **0.880** |
+| Baseline | 154,929 PLN | | 19.1% | 0.695 |
 
-Direct scraping of Polish real estate portals (Otodom, OLX) was
-initially planned but proved infeasible due to aggressive anti-bot
-protection (DataDome). The project pivoted to using a public Kaggle
-dataset (Apartment Prices in Poland, krzysztofjamroz) which actually
-provides richer features (POI distances, building condition) than basic
-scraping would yield. The scraper has been removed. This is a deliberate
-trade-off prioritizing reproducibility and focus on MLOps over scraping
-engineering.
+The baseline is the median price per m² in the city times the area. The
+median price in the data is 699,000 PLN.
 
-Fetch the data on demand (Kaggle token required; CSVs are never
-committed, they are DVC-tracked):
+The data has 195,568 rows but only 92,967 different apartments, because
+the same listing appears in several monthly snapshots. Train,
+calibration and test sets are therefore split by listing (60/20/20). An
+earlier version split by row and reported an MAE of 82,005 PLN, which
+was too good: 63% of its test rows were apartments the model had already
+seen.
 
-```bash
-make data        # kaggle download -> data/raw + dvc add
-make data-push   # upload to the MinIO/S3 DVC remote
-```
+### Limits
 
----
+- **The interval has a fixed width** of ±205,008 PLN. It covers 90.0% of
+  test prices overall, but only 59% for the 10% of apartments with the
+  highest predicted price, and it is too wide for cheap ones.
+- **The data ends in June 2024.** Trained on data up to February 2024
+  and tested on May and June, the MAE rises to 101,063 PLN and the
+  estimates are 71,000 PLN too low on average.
+- **Location is coarse.** The model knows the city, the distance to the
+  centre and nearby amenities, not the district or the address.
+- These are asking prices, not sale prices.
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Acquire
-        KG[Kaggle dataset] -->|kaggle CLI + DVC| LD[data.kaggle loader]
-        LD --> VAL[data: Pandera RawListingSchema]
-    end
-    subgraph Learn
-        VAL --> FE[features]
-        FE --> TR[training: xgb/lgbm/catboost + conformal]
-        TR --> ML[(MLflow tracking)]
-        TR --> REG[registry: MLflow Model Registry]
-    end
-    subgraph Serve
-        REG --> API[serving: FastAPI /predict]
-        API --> UI[ui: Streamlit]
-    end
-    subgraph Observe
-        API --> PROM[monitoring: Prometheus]
-        VAL --> EV[monitoring: KS+PSI gate / Evidently HTML]
-        PROM --> GRAF[Grafana]
-    end
-
-    CFG[[config: pydantic-settings + Hydra]] -.-> TR & API
-    DOM[[domain: Pydantic contracts]] -.-> VAL & TR & API
+    CSV[Kaggle snapshots] --> VAL[validate with Pandera]
+    VAL --> TRAIN[train and calibrate]
+    TRAIN --> REG[(MLflow registry)]
+    REG -- promoted version --> API[FastAPI]
+    API --> UI[Streamlit form]
+    API --> PROM[Prometheus metrics]
 ```
 
-Training and serving take the model registry as a `typing.Protocol`, so
-tests replace MLflow with a fake. `serving.asgi.get_app` wires the API.
-Inputs are checked by the `domain` Pydantic models and the
-`data.schemas` Pandera schema. See [`docs/decisions/`](docs/decisions/) for the ADRs.
+1. `make data` downloads the
+   [Kaggle dataset](https://www.kaggle.com/datasets/krzysztofjamroz/apartment-prices-in-poland).
+   The version used here is pinned by checksum in `data/raw.dvc`.
+2. `make train` validates the rows, fits the model on 24 features,
+   calibrates the interval on a separate set and registers the result as
+   one artifact. It also compares the new model with the current one.
+3. `make promote` decides which version the API serves. A person runs it.
+4. The API loads that version in the background when it starts.
+   `/predict` returns the price and interval, `/health` the model
+   version, `/metrics` request counts and latency.
 
-## Quickstart
+`make drift` compares the latest month with the earlier ones and writes
+an Evidently report. It only reports: nothing runs it on a schedule, and
+the demo does not store requests to compare against.
 
-```bash
-uv sync                 # locked environment (Python 3.12)
-make check              # ruff + mypy --strict + pytest + pre-commit
-make serve              # FastAPI at :8000  (GET /health, /metrics)
-make ui                 # Streamlit at :7860
-make up                 # full local stack (pg/mlflow/prometheus/grafana)
-```
+## Run it locally
 
-`make help` lists every target.
-
-## Quality gate
-
-All green on a clean clone:
+You need Python 3.12, [uv](https://docs.astral.sh/uv/) and a
+[Kaggle API token](https://www.kaggle.com/docs/api). Docker is optional.
 
 ```bash
 uv sync
-uv run ruff check . && uv run ruff format --check .
-uv run mypy src/
-uv run pytest
-docker compose config
-pre-commit run --all-files
+make data
+make train
+make promote VERSION=1    # the number printed by make train
+make serve                # API on http://localhost:8000
+make ui                   # form on http://localhost:7860, in a second terminal
 ```
 
-Plus a green GitHub Actions run (`.github/workflows/ci.yml`).
+Models go to a local SQLite registry. To try another algorithm, run
+`uv run python scripts/train.py model=lightgbm` (or `catboost`). To roll
+back, promote the older version and restart the API.
 
-## Deployment trade-offs
-
-The public demo is a **single Hugging Face Space** (Docker SDK): one
-image, supervisord running Streamlit on `:7860` (public) and FastAPI on
-`:8000` (internal, called over localhost). It serves a
-**model-from-registry** only — no scraping, training, or persistence.
-
-Postgres, MLflow, Prometheus, and Grafana run **only** in the local
-`docker-compose.yml`. A Space is one container with one public port;
-shipping a database and an observability stack there would be wrong, so
-the heavy stack stays local by design. `docker-compose.spaces.yml`
-reproduces the exact Space image locally. Rationale:
-[ADR 0004](docs/decisions/0004-single-hf-spaces-image.md).
-
-## Layout
-
-```
-src/price_predictor/   domain · config · data · features · training
-                       pipeline · registry · serving · monitoring · ui
-configs/               model parameters (xgboost, lightgbm, catboost)
-docker/                multi-stage Dockerfiles, supervisord, prometheus
-docs/decisions/        ADRs
-tests/unit + tests/integration   mirror src/
-```
-
-## Modelled fields
-
-Target `price_pln`. Numeric: `square_meters`, `rooms`, `floor`,
-`floor_count`, `build_year`, `centre_distance_km`, `poi_count` + 7 POI
-distances. Categorical: `city`, `property_type`, `ownership`,
-`building_material`, `condition`. Boolean: `has_*`. Bounds live in
-`domain.constants`, shared by the API request model and the Pandera
-`RawListingSchema` (ADR 0014).
-
-## Results (model card)
-
-Computed with the committed training pipeline and config on the pinned
-Kaggle snapshot (`data/raw.dvc`, md5 `d4b0c88d…`): 195,568 rows, 92,967
-listings, 11 monthly snapshots from 2023-08 to 2024-06, 15 cities.
-
-The same apartment appears in several snapshots, so folds are split by
-listing id and no apartment is in more than one fold. The live demo
-still serves v2, trained with the earlier row-level split.
-
-| Metric | Test set |
-|---|---:|
-| MAE | **92,139 PLN** |
-| RMSE | 141,526 PLN |
-| MAPE | 11.81% |
-| R² | **0.880** |
-| Conformal half-width (α = 0.1) | ±205,008 PLN |
-| Interval coverage | 90.0% |
-| Test rows | 39,123 (18,593 listings, 20% hold-out, seed 42) |
-
-Model: xgboost (`n_estimators=600`, `max_depth=6`, `lr=0.05`) over a
-`ColumnTransformer` (OHE on five categoricals, median imputation on
-numerics). Conformal interval is split-conformal on a separate 20%
-calibration fold (ADR 0008). Reproduce with `make data && make train`.
-
-## Phase 2 — implemented
-
-Design decisions are recorded in [ADRs](docs/decisions/).
-Run the loop:
-
-```bash
-make data                 # Kaggle download -> data/raw + dvc add
-make train                # fit, evaluate and register a new model version
-make promote VERSION=1    # let the API serve that version
-make serve                # /predict: price + conformal interval
-make drift                # KS+PSI gate + Evidently HTML report
-```
-
-This uses a local SQLite registry and needs no Docker. To run the same
-loop against the Docker stack, start it and point training at its MLflow.
-The API is then already running on `:8000`, so skip `make serve`:
+**With Docker.** `make up` starts the API, the form, MLflow on Postgres,
+MinIO, Prometheus and Grafana. Training runs on the host, so point it at
+that MLflow:
 
 ```bash
 make up
@@ -184,30 +97,37 @@ make train
 make promote VERSION=1
 ```
 
-To roll back, promote the older version and restart the API.
+**Checks.** `make check` runs Ruff, mypy in strict mode, the tests and
+the pre-commit hooks. CI runs the same and builds all four Docker images.
 
-- **Data** — Kaggle "Apartment Prices in Poland" via the Kaggle CLI;
-  loader merges monthly sale snapshots, normalises, Pandera-validated;
-  DVC-tracked on an S3-compatible MinIO remote (ADR 0009/0014).
-- **Features** — median/sentinel imputation + feature selection;
-  target and ids are never emitted as features.
-- **Training** — `run_training` orchestrates validate→split→features→
-  fit→**conformal**→evaluate→MLflow `log_and_register`. Pick another model with
-  `uv run python scripts/train.py model=lightgbm`.
-- **Registry**: `make train` compares the new model with the one in
-  production and recommends promote or hold; `make promote` does it.
-- **Serving** — real `/predict` returns price + conformal interval;
-  the model loads in the background at startup, so `/health` answers
-  even when the registry is down.
-- **Monitoring** — KS+PSI drift gate (deterministic) plus the Evidently
-  HTML report job (ADR 0012).
-- **Deploy** — the HF Space is model-free and pulls the production
-  model from a remote MLflow registry at startup via a tolerant
-  warmup (ADR 0011). `PP_MLFLOW__TRACKING_URI` (+ optional
-  registry/model/stage) is configured as a Space secret; the
-  `deploy-spaces.yml` workflow rebuilds the Space image on every tag
-  push using `HF_TOKEN`/`HF_SPACE_ID` GitHub Secrets.
+## Deployment
+
+The demo is one Docker image on Hugging Face Spaces: Streamlit is public,
+FastAPI is internal, and supervisord runs both. The image contains no
+model. It downloads the promoted version from the MLflow registry on
+DagsHub, so a new model needs only a restart.
+
+A `v*` tag or a manual run of `deploy-spaces.yml` rebuilds the Space,
+after CI passes on the same commit.
+
+## Code
+
+```
+src/price_predictor/
+  data, domain          loading, validation, shared types and limits
+  features, training    imputation, estimators, metrics, intervals
+  pipeline              the training run and the artifact it produces
+  registry              MLflow adapter and promotion advice
+  serving, ui           FastAPI app and Streamlit form
+  monitoring            drift check, Evidently report, metrics
+configs/model/          parameters of each algorithm
+scripts/                train.py, promote.py
+docs/decisions/         why it is built this way
+```
+
+[Decision records](docs/decisions/README.md) explain the main choices,
+such as why the project uses a Kaggle dataset instead of scraping.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

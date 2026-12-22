@@ -13,7 +13,7 @@ import polars as pl
 
 from price_predictor.features import FEATURE_COLUMNS, PriceFeaturePipeline
 
-# Raw columns the caller supplies — same as the modelled features.
+# Raw columns the caller supplies, same as the modelled features.
 REQUEST_COLUMNS = FEATURE_COLUMNS
 
 

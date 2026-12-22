@@ -1,6 +1,6 @@
 """Drift CLI: KS+PSI gate + Evidently HTML.
 
-Monthly panel data — reference is everything earlier, current is the
+Monthly panel data: reference is everything earlier, current is the
 latest snapshot. Falls back to a 50/50 split when there's only one.
 """
 
