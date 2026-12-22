@@ -1,27 +1,22 @@
-# 3. MLflow backend: SQLite locally, Postgres in compose
+# 3. MLflow on SQLite locally, on Postgres in compose
 
 - Status: accepted
-- Date: 2026-05-18
+- Date: 2026-05-18, amended 2026-12-22
 
 ## Context
 
-MLflow needs a backend store for runs and the model registry. A local
-dev loop wants zero setup; the compose stack wants something closer to
-production with concurrent access.
+MLflow needs a database for runs and registered models. Local work
+should need no services. The compose stack should resemble a real setup.
 
 ## Decision
 
-- Local default: `sqlite:///mlflow.db` (no service to run).
-- docker-compose: an MLflow server backed by the Postgres service,
-  artifacts on a mounted volume.
-
-The URI is a single setting (`PP_MLFLOW__TRACKING_URI`) so switching is
-one environment variable. Training on the host reaches the compose
-server at `http://localhost:5000`; without it, models land in the local
-SQLite file and the API in compose does not see them.
+- By default models go to `sqlite:///mlflow.db`.
+- In compose an MLflow server stores them in Postgres.
+- `PP_MLFLOW__TRACKING_URI` chooses between them.
 
 ## Consequences
 
-- Frictionless local experimentation.
-- The compose stack exercises the realistic Postgres-backed path.
-- SQLite's single-writer limit is acceptable for solo local runs only.
+- `make train` works right after `uv sync`.
+- The two registries are separate. To train for the API in compose, set
+  the variable to `http://localhost:5000`.
+- SQLite allows one writer at a time, which is enough for one person.

@@ -1,25 +1,25 @@
-# 8. Prediction intervals via conformal prediction
+# 8. Conformal prediction intervals
 
 - Status: accepted
-- Date: 2026-05-19
+- Date: 2026-05-19, amended 2026-12-22
 
 ## Context
 
-`PredictionResult` exposes `interval_low`/`interval_high`. Options
-considered: quantile regression, NGBoost, and conformal prediction.
+A single price hides how uncertain the estimate is. The options were
+quantile regression, NGBoost and conformal prediction.
 
 ## Decision
 
-Use **split/inductive conformal prediction** wrapped around the chosen
-point regressor (model-agnostic, e.g. MAPIE-style). A calibration split
-yields intervals with a finite-sample coverage guarantee.
+Use split conformal prediction. After training, take the absolute errors
+on a separate calibration set. Their 90% quantile is the half-width of
+every interval.
 
 ## Consequences
 
-- Works with any of xgboost/lightgbm/catboost without changing the
-  training objective.
-- Distribution-free coverage guarantee — a strong story for a portfolio
-  and honest uncertainty for users.
-- Requires a held-out calibration set in the training pipeline.
-- Default symmetric intervals; locally-adaptive (normalized) conformal
-  is a possible later refinement.
+- It works with any regressor and needs no change to training.
+- 90% coverage holds on average, for new listings that resemble the
+  calibration data. It does not hold for each price range, and it weakens
+  as prices drift.
+- The width is the same for every apartment. On the test set the interval
+  covers 59% of the 10% of apartments with the highest predicted price.
+  Calibrating on relative errors would be the next step.

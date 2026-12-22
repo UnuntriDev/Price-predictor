@@ -1,4 +1,4 @@
-"""Prometheus metric contract — dashboards point at these names."""
+"""Prometheus metrics exposed at ``/metrics``."""
 
 from __future__ import annotations
 

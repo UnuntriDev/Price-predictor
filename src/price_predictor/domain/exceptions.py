@@ -1,4 +1,4 @@
-"""Exception tree — one base, one ``except`` to cover the whole subsystem."""
+"""Domain exceptions with one common base class."""
 
 from __future__ import annotations
 

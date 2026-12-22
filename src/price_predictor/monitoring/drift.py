@@ -1,7 +1,7 @@
 """KS + PSI drift gate (ADR 0012).
 
 KS on numeric columns, PSI on categorical, two-sample reference vs
-current. Deterministic — Evidently is kept for HTML reports only.
+current. Deterministic. Evidently is kept for HTML reports only.
 """
 
 from __future__ import annotations

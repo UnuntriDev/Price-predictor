@@ -1,4 +1,4 @@
-"""Thin wrapper over Hydra's compose API — owns its global state for callers."""
+"""Thin wrapper over Hydra's compose API that manages its global state."""
 
 from __future__ import annotations
 

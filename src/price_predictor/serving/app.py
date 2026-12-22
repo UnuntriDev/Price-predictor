@@ -1,4 +1,4 @@
-"""FastAPI app factory — predictor is injected, no module-level globals."""
+"""FastAPI app factory. The predictor is injected."""
 
 from __future__ import annotations
 

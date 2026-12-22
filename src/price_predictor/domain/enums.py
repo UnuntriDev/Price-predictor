@@ -29,7 +29,7 @@ class CityEnum(StrEnum):
 
 
 class PropertyType(StrEnum):
-    """``type`` column — often missing."""
+    """``type`` column, often missing."""
 
     APARTMENT_BUILDING = "apartmentBuilding"
     APARTMENT_BLOCK = "apartmentBlock"
@@ -38,7 +38,7 @@ class PropertyType(StrEnum):
 
 
 class OwnershipType(StrEnum):
-    """``ownership`` column — yes, one value is in Polish ('udział')."""
+    """``ownership`` column. One value is in Polish ('udział')."""
 
     CONDOMINIUM = "condominium"
     COOPERATIVE = "cooperative"
@@ -46,14 +46,14 @@ class OwnershipType(StrEnum):
 
 
 class BuildingMaterial(StrEnum):
-    """``buildingMaterial`` column — frequently missing."""
+    """``buildingMaterial`` column, frequently missing."""
 
     BRICK = "brick"
     CONCRETE_SLAB = "concreteSlab"
 
 
 class ConditionType(StrEnum):
-    """``condition`` column — mostly missing."""
+    """``condition`` column, mostly missing."""
 
     LOW = "low"
     PREMIUM = "premium"

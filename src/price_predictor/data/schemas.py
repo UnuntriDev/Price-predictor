@@ -29,7 +29,7 @@ def _values(enum: type[StrEnum]) -> list[str]:
 class RawListingSchema(pa.DataFrameModel):
     """Normalised listings frame, 29 columns."""
 
-    # id is not unique — monthly snapshots re-observe the same listing.
+    # id is not unique: monthly snapshots re-observe the same listing.
     id: Series[str] = pa.Field(nullable=False)
     city: Series[str] = pa.Field(isin=_values(CityEnum), nullable=False)
     property_type: Series[str] = pa.Field(isin=_values(PropertyType), nullable=True)

@@ -77,7 +77,7 @@ def test_resolve_from_choice_other_with_unknown_hint_flags_unmatched() -> None:
 
 
 def test_resolve_from_choice_unknown_district_raises() -> None:
-    # Programmer error — the UI builds the dropdown from _DISTRICTS, so a
+    # Programmer error: the UI builds the dropdown from _DISTRICTS, so a
     # label not present in the city's list should surface loudly, not
     # silently degrade to the city centre.
     with pytest.raises(ValueError, match="unknown district"):

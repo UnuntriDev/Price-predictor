@@ -1,29 +1,24 @@
-# 12. Programmatic drift gate is statistical; Evidently is for reports
+# 12. Own drift check, Evidently for reports
 
 - Status: accepted
-- Date: 2026-05-19
+- Date: 2026-05-19, amended 2026-12-22
 
 ## Context
 
-ADR 0004/stack lists Evidently for monitoring. Evidently's programmatic
-result schema changes substantially across minor versions (0.4 -> 0.6 ->
-0.7 restructured the public API and the result dict). A CI/serving
-*drift gate* must be deterministic, version-stable, and unit-testable.
+Evidently changed its result format in versions 0.4, 0.6 and 0.7. Code
+that reads those results breaks on upgrades.
 
 ## Decision
 
-- The programmatic drift gate (`monitoring.StatisticalDriftDetector`)
-  uses transparent two-sample tests: **Kolmogorov–Smirnov** for numeric
-  features and **Population Stability Index** for categorical features —
-  the same tests Evidently's `DataDriftPreset` applies internally.
-- **Evidently is retained for human-facing HTML drift reports** in the
-  local compose stack (a Phase 2 job), where its UI is the value-add and
-  API churn is tolerable.
+- The drift check uses the Kolmogorov-Smirnov test for numbers and the
+  population stability index for categories, written with scipy.
+- Evidently only renders the HTML report.
 
 ## Consequences
 
-- The gate is deterministic and fully covered by fast unit tests with no
-  dependency on Evidently's evolving result schema.
-- Two drift surfaces exist (gate vs. report); they must stay
-  conceptually aligned (same tests, same thresholds).
-- scipy becomes a direct dependency.
+- An Evidently upgrade can break one file, `evidently_report.py`.
+- The two can disagree. Above 1,000 rows Evidently uses other tests by
+  default.
+- The check reports drift but does not stop anything.
+- With almost 200,000 rows the Kolmogorov-Smirnov test flags very small
+  differences. A threshold on the size of the change is still missing.

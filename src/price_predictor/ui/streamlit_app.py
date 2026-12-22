@@ -58,7 +58,7 @@ _CITY_PL: dict[str, str] = {
     "rzeszow": "Rzeszów",
 }
 _PROPERTY_TYPE_PL: dict[str, str] = {
-    "": "— (nie podano)",
+    "": "nie podano",
     "apartmentBuilding": "Apartamentowiec",
     "blockOfFlats": "Blok",
     "tenement": "Kamienica",
@@ -198,7 +198,7 @@ _DISTRICTS: dict[str, tuple[_KnownPlace, ...]] = {
     ),
 }
 
-# NFKD doesn't decompose 'ł' — handle it manually before stripping marks.
+# NFKD doesn't decompose 'ł', so handle it manually before stripping marks.
 _POLISH_TRANSLATION = str.maketrans({"ł": "l", "Ł": "l"})
 
 # Sentinels for the district dropdown. Picked to never collide with a
@@ -270,7 +270,7 @@ def _resolve_from_choice(
             return _place_location(city, place)
 
     # The UI builds the dropdown from _DISTRICTS, so reaching here means
-    # the caller passed something we never offered — surface it.
+    # the caller passed something we never offered, so surface it.
     msg = f"unknown district {district_choice!r} for city {city!r}"
     raise ValueError(msg)
 
@@ -360,7 +360,7 @@ def main() -> None:
             )
             address_hint = st.text_input(
                 "Adres pomocniczy (opcjonalny)",
-                placeholder="np. ul. Długa 15 — używane, gdy wybrano 'Inna lokalizacja'",
+                placeholder="np. ul. Długa 15, używane gdy wybrano 'Inna lokalizacja'",
             )
             square_meters = st.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
             rooms = st.number_input("Liczba pokoi", 1, 10, 3, step=1)
@@ -441,14 +441,14 @@ def main() -> None:
     if district_choice == _DISTRICT_OTHER and address_hint and not location.matched:
         st.warning(
             "Nie rozpoznano podanego adresu lokalnie, więc użyto centrum miasta. "
-            "Model nie wysyła adresu do zewnętrznego geokodera — wybierz "
+            "Model nie wysyła adresu do zewnętrznego geokodera. Wybierz "
             "dzielnicę z listy, jeśli chcesz wpłynąć na współrzędne."
         )
     st.success(f"Szacowana cena: **{_fmt_pln(price)}**")
     if lo is not None and hi is not None:
         st.metric(
             label="Przedział ufności conformal (90%)",
-            value=f"{_fmt_pln(lo)} — {_fmt_pln(hi)}",
+            value=f"{_fmt_pln(lo)} do {_fmt_pln(hi)}",
             delta=f"± {_fmt_pln((hi - lo) / 2)}",
         )
     st.caption(

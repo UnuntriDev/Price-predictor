@@ -1,6 +1,6 @@
 """End-to-end training: validate → split → fit → calibrate → register.
 
-Listings frame and registry are injected — same function runs under a
+Listings frame and registry are injected, so the same function runs under a
 fake registry in tests and against MLflow in prod.
 """
 
@@ -77,7 +77,7 @@ def run_training(
     seed: int = 42,
     primary_metric: str = "mae",
 ) -> TrainingRunResult:
-    """Train, calibrate, register, recommend — one call."""
+    """Train, calibrate, register and recommend in one call."""
     valid = PanderaListingValidator().validate(listings)
     train_df, cal_df, test_df = _split(valid, test_size, calibration_size, seed)
 

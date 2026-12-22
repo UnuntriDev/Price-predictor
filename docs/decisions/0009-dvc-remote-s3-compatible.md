@@ -1,36 +1,22 @@
-# 9. DVC remote: S3-compatible (MinIO local, AWS S3 prod)
+# 9. DVC remote on local MinIO
 
-- Status: accepted (wired)
-- Date: 2026-05-19
+- Status: accepted
+- Date: 2026-05-19, amended 2026-12-22
 
 ## Context
 
-The dataset needs a versioned remote. The
-local dev loop should not depend on a cloud account; production wants a
-durable managed store.
+A model should be traceable to the exact data it was trained on, but the
+CSV files are too large for Git.
 
 ## Decision
 
-Use an **S3-compatible** DVC remote:
-
-- **Local / CI**: a MinIO service (added to `docker-compose.yml` in
-  Phase 2) — same S3 API, zero cloud dependency.
-- **Production**: AWS S3.
-
-The remote URL/endpoint is configuration, so switching is an env change,
-not a code change. **Google Drive remains a documented fallback** for
-contributors without S3/MinIO; it is not the primary path.
+- DVC stores the checksum of `data/raw` in `data/raw.dvc`.
+- The files go to an S3-compatible remote. Locally that is MinIO from
+  `docker-compose.yml`. AWS S3 would need only another address.
 
 ## Consequences
 
-- One DVC code path; MinIO and AWS differ only by endpoint/credentials.
-- CI can pull data deterministically from MinIO.
-
-## Status note (wired)
-
-`dvc init` done; `.dvc/config` committed (`s3://price-predictor/dvc`,
-endpoint `http://localhost:9000`); bucket creds live in the gitignored
-`.dvc/config.local`. `minio` + `minio-setup` services added to
-`docker-compose.yml`; `make data-push` / `make data-pull` use the
-remote. **Resolved:** GDrive fallback is *documented only*, not wired.
-**Still open:** the exact production S3 bucket/region.
+- Git shows when the data changed.
+- The remote is on the author's machine. Others download the dataset from
+  Kaggle, and `dvc status` shows whether it is still the same version.
+- CI does not use the data. It only checks that the remote is configured.
