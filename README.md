@@ -55,7 +55,9 @@ flowchart LR
 
 1. `make data` downloads the
    [Kaggle dataset](https://www.kaggle.com/datasets/krzysztofjamroz/apartment-prices-in-poland).
-   The version used here is pinned by checksum in `data/raw.dvc`.
+   The checksum of the version used here is in `data/raw.dvc`. If Kaggle
+   has changed the files, `git diff data/raw.dvc` shows it after the
+   download.
 2. `make train` validates the rows, fits the model on 24 features,
    calibrates the interval on a separate set and registers the result as
    one artifact. It also compares the new model with the current one.
@@ -106,7 +108,9 @@ the pre-commit hooks. CI runs the same and builds all four Docker images.
 The demo is one Docker image on Hugging Face Spaces: Streamlit is public,
 FastAPI is internal, and supervisord runs both. The image contains no
 model. It downloads the promoted version from the MLflow registry on
-DagsHub, so a new model needs only a restart.
+DagsHub, so a restart is enough to serve a new model. The metrics shown
+in the form are kept in `streamlit_app.py` for each version, so a new
+version also needs an entry there.
 
 A `v*` tag or a manual run of `deploy-spaces.yml` rebuilds the Space,
 after CI passes on the same commit.
@@ -115,6 +119,7 @@ after CI passes on the same commit.
 
 ```
 src/price_predictor/
+  config                settings, Hydra loading, logging
   data, domain          loading, validation, shared types and limits
   features, training    imputation, estimators, metrics, intervals
   pipeline              the training run and the artifact it produces
