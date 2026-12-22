@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
@@ -132,3 +134,27 @@ def test_startup_warmup_is_tolerant_of_registry_outage(monkeypatch: pytest.Monke
     with TestClient(create_app(predictor)) as client:  # runs lifespan/warmup
         assert client.get("/health").status_code == 200
         assert client.post("/predict", json=_PAYLOAD).status_code == 503
+
+
+class _BlockingPredictor(_OkPredictor):
+    def __init__(self) -> None:
+        self.started = Event()
+        self.release = Event()
+
+    def predict(self, request: PredictionRequest) -> PredictionResult:
+        self.started.set()
+        assert self.release.wait(timeout=5)
+        return super().predict(request)
+
+
+def test_health_answers_while_a_prediction_is_running() -> None:
+    predictor = _BlockingPredictor()
+    with TestClient(create_app(predictor)) as client, ThreadPoolExecutor() as pool:
+        prediction = pool.submit(client.post, "/predict", json=_PAYLOAD)
+        assert predictor.started.wait(timeout=5)
+        health = pool.submit(client.get, "/health")
+        try:
+            assert health.result(timeout=2).status_code == 200
+        finally:
+            predictor.release.set()
+        assert prediction.result().status_code == 200

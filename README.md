@@ -16,8 +16,8 @@ MLflow** registry at startup (ADR 0011 wired); the same artefact is
 trained from the **DVC-pinned** Kaggle snapshot (`data/raw.dvc`).
 
 > **Status: Phase 2 — implemented.** The loop runs end to end:
-> `make data → train (+ conformal) → MLflow register → serve /predict
-> → drift gate + Evidently report`. Strict typing, tests, and CI are
+> `make data → train (+ conformal) → MLflow register → promote → serve
+> /predict → drift gate + Evidently report`. Strict typing, tests, and CI are
 > green.
 
 ## Data Source & Ethics
@@ -166,12 +166,25 @@ Design decisions are recorded in [ADRs](docs/decisions/).
 Run the loop:
 
 ```bash
-make up                # pg / mlflow / prometheus / grafana / api / ui / minio
-make data              # Kaggle download -> data/raw + dvc add
-make train             # data -> features -> fit -> conformal -> MLflow
-make serve             # /predict: price + conformal interval
-make drift             # KS+PSI gate + Evidently HTML report
+make data                 # Kaggle download -> data/raw + dvc add
+make train                # fit, evaluate and register a new model version
+make promote VERSION=1    # let the API serve that version
+make serve                # /predict: price + conformal interval
+make drift                # KS+PSI gate + Evidently HTML report
 ```
+
+This uses a local SQLite registry and needs no Docker. To run the same
+loop against the Docker stack, start it and point training at its MLflow.
+The API is then already running on `:8000`, so skip `make serve`:
+
+```bash
+make up
+export PP_MLFLOW__TRACKING_URI=http://localhost:5000
+make train
+make promote VERSION=1
+```
+
+To roll back, promote the older version and restart the API.
 
 - **Data** — Kaggle "Apartment Prices in Poland" via the Kaggle CLI;
   loader merges monthly sale snapshots, normalises, Pandera-validated;
@@ -181,10 +194,11 @@ make drift             # KS+PSI gate + Evidently HTML report
 - **Training** — `run_training` orchestrates validate→split→features→
   fit→**conformal**→evaluate→MLflow `log_and_register`. Pick another model with
   `uv run python scripts/train.py model=lightgbm`.
-- **Registry** — manual promotion gate with an automated
-  `recommend_promotion` (promote/hold + metric delta).
+- **Registry**: `make train` compares the new model with the one in
+  production and recommends promote or hold; `make promote` does it.
 - **Serving** — real `/predict` returns price + conformal interval;
-  the artifact is loaded from the registry at startup.
+  the model loads in the background at startup, so `/health` answers
+  even when the registry is down.
 - **Monitoring** — KS+PSI drift gate (deterministic) plus the Evidently
   HTML report job (ADR 0012).
 - **Deploy** — the HF Space is model-free and pulls the production

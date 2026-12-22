@@ -16,7 +16,9 @@ production with concurrent access.
   artifacts on a mounted volume.
 
 The URI is a single setting (`PP_MLFLOW__TRACKING_URI`) so switching is
-one environment variable.
+one environment variable. Training on the host reaches the compose
+server at `http://localhost:5000`; without it, models land in the local
+SQLite file and the API in compose does not see them.
 
 ## Consequences
 
