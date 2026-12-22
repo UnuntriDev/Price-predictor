@@ -46,18 +46,22 @@ class TrainingRunResult(BaseModel):
 
 
 def _split(
-    n: int, test_size: float, calibration_size: float, seed: int
-) -> tuple[list[int], list[int], list[int]]:
-    order = np.random.default_rng(seed).permutation(n)
+    frame: pl.DataFrame, test_size: float, calibration_size: float, seed: int
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Split by listing id: monthly snapshots repeat the same apartment."""
+    ids = frame["id"].unique().sort()
+    n = ids.len()
     n_test = round(n * test_size)
     n_cal = round(n * calibration_size)
     if min(n - n_test - n_cal, n_cal, n_test) <= 0:
-        msg = f"cannot split {n} rows into train/cal/test with given sizes"
+        msg = f"cannot split {n} listings into train/cal/test with given sizes"
         raise TrainingError(msg)
-    test_idx = order[:n_test].tolist()
-    cal_idx = order[n_test : n_test + n_cal].tolist()
-    train_idx = order[n_test + n_cal :].tolist()
-    return train_idx, cal_idx, test_idx
+    order = np.random.default_rng(seed).permutation(n)
+    test_ids = ids[order[:n_test]]
+    cal_ids = ids[order[n_test : n_test + n_cal]]
+    in_test = frame["id"].is_in(test_ids.implode())
+    in_cal = frame["id"].is_in(cal_ids.implode())
+    return frame.filter(~(in_test | in_cal)), frame.filter(in_cal), frame.filter(in_test)
 
 
 def run_training(
@@ -75,8 +79,7 @@ def run_training(
 ) -> TrainingRunResult:
     """Train, calibrate, register, recommend — one call."""
     valid = PanderaListingValidator().validate(listings)
-    train_idx, cal_idx, test_idx = _split(valid.height, test_size, calibration_size, seed)
-    train_df, cal_df, test_df = valid[train_idx], valid[cal_idx], valid[test_idx]
+    train_df, cal_df, test_df = _split(valid, test_size, calibration_size, seed)
 
     features = PriceFeaturePipeline().fit(train_df)
 

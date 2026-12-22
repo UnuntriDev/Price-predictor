@@ -139,20 +139,23 @@ distances. Categorical: `city`, `property_type`, `ownership`,
 
 ## Results (model card)
 
-Trained end to end with the committed code on the pinned Kaggle
-snapshot — every number below was produced by `make train` against
-`data/raw.dvc` (md5 `d4b0c88d…`, 195,568 rows · 11 monthly snapshots
-2023-08 → 2024-06 · 15 cities), and the artefact is registered as
-`price-predictor` v1 in the MLflow store.
+Computed with the committed training pipeline and config on the pinned
+Kaggle snapshot (`data/raw.dvc`, md5 `d4b0c88d…`): 195,568 rows, 92,967
+listings, 11 monthly snapshots from 2023-08 to 2024-06, 15 cities.
+
+The same apartment appears in several snapshots, so folds are split by
+listing id and no apartment is in more than one fold. The live demo
+still serves v2, trained with the earlier row-level split.
 
 | Metric | Test set |
 |---|---:|
-| MAE | **82,005 PLN** |
-| RMSE | 121,818 PLN |
-| MAPE | 10.68% |
-| R² | **0.913** |
-| Conformal half-width (α = 0.1) | ±179,588 PLN |
-| Test rows | 39,114 (20% hold-out, seed 42) |
+| MAE | **92,139 PLN** |
+| RMSE | 141,526 PLN |
+| MAPE | 11.81% |
+| R² | **0.880** |
+| Conformal half-width (α = 0.1) | ±205,008 PLN |
+| Interval coverage | 90.0% |
+| Test rows | 39,123 (18,593 listings, 20% hold-out, seed 42) |
 
 Model: xgboost (`n_estimators=600`, `max_depth=6`, `lr=0.05`) over a
 `ColumnTransformer` (OHE on five categoricals, median imputation on
@@ -176,7 +179,7 @@ make drift             # KS+PSI gate + Evidently HTML report
   loader merges monthly sale snapshots, normalises, Pandera-validated;
   DVC-tracked on an S3-compatible MinIO remote (ADR 0009/0014).
 - **Features** — median/sentinel imputation + feature selection;
-  leakage-aware (target/ids never emitted).
+  target and ids are never emitted as features.
 - **Training** — `run_training` orchestrates validate→split→features→
   fit→**conformal**→evaluate→MLflow `log_and_register`; Optuna tuner.
 - **Registry** — manual promotion gate with an automated

@@ -50,5 +50,7 @@ Prices in Poland"** (`krzysztofjamroz/apartment-prices-in-poland`):
   `buildingMaterial` 39.6%, `type` 21.6%, `floor` 17.7%, `buildYear`
   16.5%, `hasElevator` 5%) is handled by nullable schema fields +
   imputation, not row drops.
+- Monthly snapshots repeat the same listing, so train, calibration and
+  test folds are split by listing `id`, not by row.
 - Trade-off accepted deliberately: reproducibility and MLOps focus over
   live-data realism.
