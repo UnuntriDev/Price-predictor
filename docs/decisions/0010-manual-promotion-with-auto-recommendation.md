@@ -14,12 +14,13 @@ catch; fully manual loses the signal of *which* run is worth shipping.
 
 **Manual promotion gate with an automated recommendation.** The pipeline
 evaluates the candidate against the current production model and emits a
-recommendation (promote / hold) with the metric delta and drift context;
-a human performs the actual stage transition via the registry.
+recommendation (promote / hold) with the metric delta; a human performs
+the actual stage transition with `make promote VERSION=n`.
 
 ## Consequences
 
-- A human owns the production-impacting action (`registry.transition_stage`).
+- A human owns the production-impacting action.
+- Promoting a version archives the previous one, so promoting an older
+  version is the rollback.
 - The recommendation makes the decision fast and evidence-based.
-- Requires a comparison step (candidate vs. production) and somewhere to
-  surface the recommendation (CI summary / Streamlit ops view).
+- `make train` prints the recommendation; nothing else surfaces it.

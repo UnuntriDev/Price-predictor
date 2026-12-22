@@ -38,7 +38,7 @@ def create_app(predictor: PredictorService) -> FastAPI:
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        # ADR 0011: warmup never blocks healthiness. /predict re-tries.
+        # ADR 0011: only starts the load, so /health works right away.
         warmup = getattr(predictor, "warmup", None)
         if callable(warmup):
             warmup()
@@ -60,7 +60,8 @@ def create_app(predictor: PredictorService) -> FastAPI:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.post("/predict", response_model=PredictionResult, tags=["inference"])
-    async def predict(payload: PredictionRequest) -> PredictionResult:
+    def predict(payload: PredictionRequest) -> PredictionResult:
+        # Not async: this blocks, so FastAPI must run it in a worker thread.
         start = time.perf_counter()
         try:
             result = predictor.predict(payload)

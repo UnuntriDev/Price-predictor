@@ -28,10 +28,11 @@ model by name + stage). The image stays model-free.
 ## Status note (wired)
 
 `serving.app` runs a FastAPI **lifespan** that calls
-`ModelBackedPredictor.warmup()` at startup: it pulls the model from the
-registry but **swallows failures** (logs, never raises) so the
-container still becomes healthy; `/predict` then retries and 503s until
-the registry is reachable. `docker/spaces.Dockerfile` is model-free and
+`ModelBackedPredictor.warmup()` at startup. It starts loading the model
+in a background thread and does not wait, because MLflow retries an
+unreachable registry for about four minutes. `/health` answers right
+away. `/predict` waits up to 20 seconds for the model, then returns 503,
+and starts a new load if the last one failed. `docker/spaces.Dockerfile` is model-free and
 documents the required runtime secrets; `docker-compose.spaces.yml`
 parameterises them (`PP_MLFLOW__TRACKING_URI`,
 `PP_MLFLOW__REGISTRY_URI`, `PP_API__MODEL_NAME`, `PP_API__MODEL_STAGE`).

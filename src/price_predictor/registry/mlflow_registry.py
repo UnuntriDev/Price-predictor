@@ -8,11 +8,12 @@ from typing import Any
 
 import mlflow
 import mlflow.sklearn
+from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
 
 from price_predictor.config import get_logger
 from price_predictor.config.settings import MLflowSettings
-from price_predictor.domain import ModelNotFoundError, ModelStage, ModelVersion
+from price_predictor.domain import ModelNotFoundError, ModelStage, ModelVersion, RegistryError
 
 _log = get_logger(__name__)
 
@@ -81,9 +82,22 @@ class MLflowModelRegistry:
 
     def transition_stage(self, name: str, version: str, stage: ModelStage) -> ModelVersion:
         """See :meth:`ModelRegistry.transition_stage`."""
-        updated = self._client.transition_model_version_stage(
-            name=name, version=version, stage=_STAGE_TO_MLFLOW[stage]
-        )
+        # Two versions in one stage would make MLflow serve the newer one,
+        # so going back to an older version must archive the current one.
+        exclusive = stage in (ModelStage.STAGING, ModelStage.PRODUCTION)
+        try:
+            updated = self._client.transition_model_version_stage(
+                name=name,
+                version=version,
+                stage=_STAGE_TO_MLFLOW[stage],
+                archive_existing_versions=exclusive,
+            )
+        except MlflowException as exc:
+            if exc.error_code != "RESOURCE_DOES_NOT_EXIST":
+                msg = f"could not move '{name}' version {version} to {stage.value}: {exc}"
+                raise RegistryError(msg) from exc
+            msg = f"'{name}' version {version} is not in the registry"
+            raise ModelNotFoundError(msg) from exc
         fresh = self._client.get_model_version(name, str(updated.version))
         return self._to_domain(fresh)
 

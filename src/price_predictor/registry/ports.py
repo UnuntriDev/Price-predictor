@@ -16,7 +16,11 @@ class ModelRegistry(Protocol):
         ...
 
     def transition_stage(self, name: str, version: str, stage: ModelStage) -> ModelVersion:
-        """Move a version to ``stage`` and return the updated record."""
+        """Move a version to ``stage`` and archive the one it replaces.
+
+        Raises:
+            ModelNotFoundError: If the version is not registered.
+        """
         ...
 
     def get_version(self, name: str, stage: ModelStage) -> ModelVersion:

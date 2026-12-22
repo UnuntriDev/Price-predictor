@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Event
 from typing import Any
 
 import pytest
@@ -133,3 +135,44 @@ def test_warmup_swallows_registry_failure() -> None:
     pred.warmup()  # ADR 0011: must not raise
     with pytest.raises(ModelNotLoadedError):
         pred.predict(_REQUEST)
+
+
+class _SlowRegistry(_Registry):
+    """Blocks in ``load_model`` until released."""
+
+    def __init__(self, model: Any) -> None:
+        super().__init__(model)
+        self.release = Event()
+        self.loads = 0
+
+    def load_model(self, name: str, stage: ModelStage) -> Any:
+        self.loads += 1
+        assert self.release.wait(timeout=5)
+        return super().load_model(name, stage)
+
+
+def test_warmup_does_not_wait_for_the_registry() -> None:
+    registry = _SlowRegistry(_Model(1.0))
+    pred = ModelBackedPredictor(registry, "price-predictor")
+    pred.warmup()
+    assert pred.describe_model().loaded is False
+    registry.release.set()
+    assert pred.predict(_REQUEST).model_version == "5"
+
+
+def test_predict_gives_up_while_the_model_is_still_loading() -> None:
+    registry = _SlowRegistry(_Model(1.0))
+    pred = ModelBackedPredictor(registry, "price-predictor", load_timeout=0.05)
+    with pytest.raises(ModelNotLoadedError, match="still loading"):
+        pred.predict(_REQUEST)
+    registry.release.set()
+
+
+def test_concurrent_requests_load_the_model_once() -> None:
+    registry = _SlowRegistry(_Model(1.0))
+    pred = ModelBackedPredictor(registry, "price-predictor")
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = [pool.submit(pred.predict, _REQUEST) for _ in range(5)]
+        registry.release.set()
+        assert {r.result().model_version for r in results} == {"5"}
+    assert registry.loads == 1

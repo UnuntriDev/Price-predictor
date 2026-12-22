@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 
 .PHONY: help install lint format type test check pre-commit \
-        up down serve ui data train drift data-push data-pull clean
+        up down serve ui data train promote drift data-push data-pull clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -31,6 +31,8 @@ check: lint type test pre-commit ## Full local quality gate
 
 up: ## Start the full local stack (pg/mlflow/prometheus/grafana/api/ui)
 	docker compose up -d --build
+	@echo "to train and promote in this stack, first run:"
+	@echo "  export PP_MLFLOW__TRACKING_URI=http://localhost:5000"
 
 down: ## Stop the local stack and drop volumes
 	docker compose down -v
@@ -51,6 +53,9 @@ data: ## Download the Kaggle dataset into data/raw and track with DVC
 
 train: ## Train+register a model from the Kaggle data (run `make data` first)
 	uv run python scripts/train.py
+
+promote: ## Serve a registered model version, e.g. `make promote VERSION=3`
+	uv run python scripts/promote.py $(VERSION)
 
 drift: ## Drift gate + Evidently HTML report from the Kaggle data
 	uv run python -m price_predictor.monitoring.job

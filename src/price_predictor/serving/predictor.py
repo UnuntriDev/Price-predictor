@@ -1,4 +1,4 @@
-"""Pulls the model from the registry on first use.
+"""Pulls the model from the registry in the background.
 
 If the loaded artefact has ``conformal_q`` the response carries an
 interval (ADR 0008).
@@ -6,9 +6,11 @@ interval (ADR 0008).
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
+from threading import Lock, Thread
 from typing import Any
 
 import polars as pl
@@ -26,6 +28,9 @@ from price_predictor.serving.schemas import ModelInfo
 
 _log = get_logger(__name__)
 
+# Below the UI's 30 s request timeout, so users see the 503 message.
+_LOAD_TIMEOUT_SECONDS = 20.0
+
 
 @dataclass(frozen=True, slots=True)
 class _Loaded:
@@ -34,31 +39,58 @@ class _Loaded:
 
 
 class ModelBackedPredictor:
-    """Lazy-load + cache, then predict."""
+    """Loads the model once, keeps it, and predicts with it."""
 
     def __init__(
         self,
         registry: ModelRegistry,
         model_name: str,
         stage: ModelStage = ModelStage.PRODUCTION,
+        load_timeout: float = _LOAD_TIMEOUT_SECONDS,
     ) -> None:
         self._registry = registry
         self._model_name = model_name
         self._stage = stage
+        self._load_timeout = load_timeout
         self._loaded: _Loaded | None = None
+        self._loading: Future[_Loaded] | None = None
+        self._lock = Lock()
 
-    def _ensure_loaded(self) -> Any:
-        if self._loaded is None:
-            try:
-                model = self._registry.load_model(self._model_name, self._stage)
-                version = self._registry.get_version(self._model_name, self._stage).version
-            except Exception as exc:
-                # Any MLflow blow-up → one domain error.
-                msg = f"could not load '{self._model_name}'@{self._stage}"
-                raise ModelNotLoadedError(msg) from exc
-            self._loaded = _Loaded(model=model, version=version)
-            _log.info("model.loaded", name=self._model_name, version=version)
-        return self._loaded.model
+    def _load(self, result: Future[_Loaded]) -> None:
+        try:
+            model = self._registry.load_model(self._model_name, self._stage)
+            version = self._registry.get_version(self._model_name, self._stage).version
+        except Exception as exc:
+            _log.warning("model.load_failed", name=self._model_name, error=str(exc))
+            result.set_exception(exc)
+            return
+        self._loaded = _Loaded(model=model, version=version)
+        _log.info("model.loaded", name=self._model_name, version=version)
+        result.set_result(self._loaded)
+
+    def _start_loading(self) -> Future[_Loaded]:
+        """Start a load, or join the one already running."""
+        with self._lock:
+            if self._loading is None or (self._loading.done() and self._loaded is None):
+                self._loading = Future()
+                # MLflow retries for minutes when the registry is down. A
+                # daemon thread keeps that away from requests and shutdown.
+                Thread(target=self._load, args=(self._loading,), daemon=True).start()
+            return self._loading
+
+    def _ensure_loaded(self) -> _Loaded:
+        if self._loaded is not None:
+            return self._loaded
+        loading = self._start_loading()
+        try:
+            return loading.result(timeout=self._load_timeout)
+        except Exception as exc:
+            target = f"'{self._model_name}'@{self._stage}"
+            if loading.done():
+                msg = f"could not load {target}"
+            else:
+                msg = f"{target} is still loading, try again in a moment"
+            raise ModelNotLoadedError(msg) from exc
 
     def describe_model(self) -> ModelInfo:
         """Read state for ``/health`` (never raises)."""
@@ -70,18 +102,13 @@ class ModelBackedPredictor:
         )
 
     def warmup(self) -> None:
-        """Try to load at startup, swallow if it fails (ADR 0011)."""
-        # Registry can be down; container still becomes healthy and
-        # /predict retries the load per request.
-        try:
-            self._ensure_loaded()
-        except ModelNotLoadedError as exc:
-            _log.warning("model.warmup_failed", error=str(exc))
+        """Start loading the model without waiting for it (ADR 0011)."""
+        self._start_loading()
 
     def predict(self, request: PredictionRequest) -> PredictionResult:
         """See :meth:`PredictorService.predict`."""
-        model = self._ensure_loaded()
-        assert self._loaded is not None  # _ensure_loaded set it
+        loaded = self._ensure_loaded()
+        model = loaded.model
         row: dict[str, list[Any]] = {}
         for col in FEATURE_COLUMNS:
             value = getattr(request, col)
@@ -98,6 +125,6 @@ class ModelBackedPredictor:
             interval_low=max(low, 0) if low is not None else None,
             interval_high=high,
             model_name=self._model_name,
-            model_version=self._loaded.version,
+            model_version=loaded.version,
             predicted_at=datetime.now(UTC),
         )
