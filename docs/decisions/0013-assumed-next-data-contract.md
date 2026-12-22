@@ -5,10 +5,8 @@
 
 > **Superseded note:** Otodom scraping is blocked by DataDome anti-bot,
 > which returns a shell page instead of the `__NEXT_DATA__` payload.
-> Direct scraping is out of scope for this portfolio project. The
-> scraping module is retained as an illustrative skeleton of the
-> architectural pattern; it is not active in the data pipeline. The
-> primary data source is now the Kaggle dataset (see ADR 0014).
+> The scraper has been removed. The data source is now the Kaggle
+> dataset (see ADR 0014).
 
 ## Context
 

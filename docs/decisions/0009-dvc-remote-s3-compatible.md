@@ -5,7 +5,7 @@
 
 ## Context
 
-The dataset and the district dictionary need a versioned remote. The
+The dataset needs a versioned remote. The
 local dev loop should not depend on a cloud account; production wants a
 durable managed store.
 

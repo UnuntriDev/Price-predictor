@@ -47,7 +47,7 @@ class StatisticalDriftDetector:
         self._dataset_share = dataset_drift_share
 
     def detect(self, reference: pl.DataFrame, current: pl.DataFrame) -> DriftReport:
-        """See :meth:`DriftDetector.detect`."""
+        """Compare ``current`` with ``reference`` column by column."""
         shared = [c for c in reference.columns if c in current.columns]
         if not shared or reference.height == 0 or current.height == 0:
             msg = "drift detection needs non-empty frames with shared columns"

@@ -1,4 +1,4 @@
-"""Serving layer: predictor port, skeleton, FastAPI factory, ASGI root."""
+"""FastAPI application and model-backed predictor."""
 
 from __future__ import annotations
 

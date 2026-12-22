@@ -1,4 +1,4 @@
-"""Pandera-backed :class:`SchemaContract`."""
+"""Schema validation of the listings frame."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class PanderaListingValidator:
     schema: type[RawListingSchema] = RawListingSchema
 
     def validate(self, frame: pl.DataFrame) -> pl.DataFrame:
-        """See :meth:`SchemaContract.validate`."""
+        """Return the coerced frame or raise ``SchemaValidationError``."""
         try:
             validated: pl.DataFrame = RawListingSchema.validate(frame, lazy=True)
         except (

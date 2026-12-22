@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -10,15 +9,7 @@ from hydra import compose, initialize_config_dir
 from hydra.core.global_hydra import GlobalHydra
 from omegaconf import DictConfig
 
-_ENV_OVERRIDE = "PP_CONFIGS_DIR"
-
-
-def configs_dir() -> Path:
-    """``configs/`` root: ``PP_CONFIGS_DIR`` env var, else repo-relative."""
-    override = os.environ.get(_ENV_OVERRIDE)
-    if override:
-        return Path(override).resolve()
-    return Path(__file__).resolve().parents[3] / "configs"
+_CONFIGS_DIR = Path(__file__).resolve().parents[3] / "configs"
 
 
 def compose_config(
@@ -28,7 +19,7 @@ def compose_config(
 ) -> DictConfig:
     """Compose with dotlist overrides like ``model=lightgbm``."""
     GlobalHydra.instance().clear()
-    with initialize_config_dir(version_base=None, config_dir=str(configs_dir())):
+    with initialize_config_dir(version_base=None, config_dir=str(_CONFIGS_DIR)):
         cfg = compose(config_name=config_name, overrides=list(overrides or []))
     assert isinstance(cfg, DictConfig)
     return cfg

@@ -1,11 +1,4 @@
-# Root Hydra config. Experiment composition only; deployment env and
-# secrets live in pydantic-settings (see ADR 0002).
+# Model choice for training. Override with e.g. `model=lightgbm`.
 defaults:
-  - paths: default
-  - data: otodom
   - model: xgboost
-  - training: default
   - _self_
-
-seed: 42
-experiment_name: price-predictor

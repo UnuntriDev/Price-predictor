@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 
 .PHONY: help install lint format type test check pre-commit \
-        up down serve ui data train scrape drift data-push data-pull clean
+        up down serve ui data train drift data-push data-pull clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -51,9 +51,6 @@ data: ## Download the Kaggle dataset into data/raw and track with DVC
 
 train: ## Train+register a model from the Kaggle data (run `make data` first)
 	uv run python scripts/train.py
-
-scrape: ## Inactive: Otodom blocked by DataDome (ADR 0013/0014)
-	uv run python scripts/scrape.py
 
 drift: ## Drift gate + Evidently HTML report from the Kaggle data
 	uv run python -m price_predictor.monitoring.job

@@ -1,12 +1,12 @@
 [project]
 name = "price-predictor"
 version = "0.1.0"
-description = "End-to-end MLOps pipeline for predicting Polish real estate prices from Otodom listings."
+description = "End-to-end MLOps pipeline for predicting Polish apartment prices from a public Kaggle dataset."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "PricePredictor" }]
-keywords = ["mlops", "real-estate", "machine-learning", "otodom"]
+keywords = ["mlops", "real-estate", "machine-learning"]
 classifiers = [
     "Programming Language :: Python :: 3.12",
     "License :: OSI Approved :: MIT License",
@@ -20,15 +20,8 @@ dependencies = [
     "structlog>=24.4",
     "hydra-core>=1.3,<2",
     # --- data ---
-    "scrapy>=2.12",
-    "scrapy-playwright>=0.0.40",
-    "playwright>=1.48",
     "polars>=1.12",
-    "duckdb>=1.1",
     "pandera[polars]>=0.20",
-    "dvc[s3]>=3.55",
-    "kaggle>=1.6",
-    "psycopg[binary]>=3.2",
     # --- ml ---
     "numpy>=2.0",
     "pandas>=2.2",
@@ -37,12 +30,6 @@ dependencies = [
     "xgboost>=2.1",
     "lightgbm>=4.5",
     "catboost>=1.2",
-    "optuna>=4.0",
-    "shap>=0.46",
-    # Floor the JIT stack: shap pulls numba transitively and the resolver
-    # otherwise backtracks to numba 0.53 (no Python 3.12 wheels / support).
-    "numba>=0.60",
-    "llvmlite>=0.43",
     "mlflow>=2.17",
     # --- serving ---
     "fastapi>=0.115",
@@ -54,13 +41,13 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/your-org/price-predictor"
-
-[project.scripts]
-price-predictor = "price_predictor.__main__:main"
+Repository = "https://github.com/UnuntriDev/Price-predictor"
 
 [dependency-groups]
 dev = [
+    # CLI tools for `make data`, not imported by the package
+    "dvc[s3]>=3.55",
+    "kaggle>=1.6",
     "ruff>=0.7",
     "mypy>=1.13",
     "pytest>=8.3",
@@ -83,7 +70,6 @@ packages = ["src/price_predictor"]
 target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = [
@@ -113,7 +99,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["D", "ANN"]
-"notebooks/**/*.py" = ["D", "ANN", "T20"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -141,20 +126,15 @@ files = ["src"]
 # Third-party libraries that ship no type information.
 [[tool.mypy.overrides]]
 module = [
-    "scrapy.*",
-    "parsel.*",
     "mlflow.*",
-    "shap.*",
     "xgboost.*",
     "lightgbm.*",
     "catboost.*",
     "evidently.*",
     "hydra.*",
     "omegaconf.*",
-    "duckdb.*",
     "sklearn.*",
     "scipy.*",
-    "optuna.*",
     "pandera.*",
 ]
 ignore_missing_imports = true

@@ -1,4 +1,4 @@
-"""Registry metadata contract: mirrors a row of ``registry_model_versions``."""
+"""Registry metadata for one model version."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from price_predictor.domain.enums import ModelStage
-from price_predictor.domain.listing import NonEmptyStr
+from price_predictor.domain.validation import NonEmptyStr
 
 
 class ModelVersion(BaseModel):

@@ -1,7 +1,6 @@
 """Closed enums shared across the domain.
 
-StrEnum so JSON/Postgres/Parquet need no adapter. Values match the
-Kaggle dataset verbatim — no translation table in the loader.
+Values match the Kaggle dataset, so the loader needs no translation.
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ class ConditionType(StrEnum):
 
 
 class ModelStage(StrEnum):
-    """Mirrors MLflow Model Registry stages (no mapping layer)."""
+    """MLflow Model Registry stages."""
 
     NONE = "none"
     STAGING = "staging"

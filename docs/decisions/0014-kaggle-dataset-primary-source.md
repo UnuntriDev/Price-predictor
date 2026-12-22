@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-05-19
 - Supersedes: [ADR 0006](0006-otodom-next-data-extraction.md),
+  [ADR 0007](0007-district-canonical-dictionary.md),
   [ADR 0013](0013-assumed-next-data-contract.md)
 
 ## Context
@@ -23,8 +24,7 @@ Prices in Poland"** (`krzysztofjamroz/apartment-prices-in-poland`):
 
 - Data is fetched on demand via the Kaggle CLI (`make data`) and tracked
   with DVC; CSVs are never committed.
-- The scraping module stays as an illustrative architectural skeleton,
-  decoupled from the data model and inactive in the pipeline.
+- The scraping module is removed.
 
 ### Modelled features / target (this ADR is the source of truth)
 

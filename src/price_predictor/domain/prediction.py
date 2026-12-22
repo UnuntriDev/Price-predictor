@@ -1,8 +1,4 @@
-"""Inference request/response contracts (ADR 0014).
-
-Separate from :class:`Listing` — the caller never sends id, price or
-snapshot month.
-"""
+"""Inference request and response models (ADR 0014)."""
 
 from __future__ import annotations
 
@@ -19,8 +15,7 @@ from price_predictor.domain.enums import (
     OwnershipType,
     PropertyType,
 )
-from price_predictor.domain.listing import NonEmptyStr
-from price_predictor.domain.validation import validate_build_year_not_future
+from price_predictor.domain.validation import NonEmptyStr, validate_build_year_not_future
 
 _OptDist = Annotated[float | None, Field(default=None, ge=0.0)]
 

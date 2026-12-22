@@ -9,7 +9,6 @@ services:
       context: .
       dockerfile: docker/spaces.Dockerfile
     environment:
-      PP_ENV: prod
       # ADR 0011: model is pulled from a REMOTE MLflow registry at
       # startup. Point this at your tracking server; if left at the
       # sqlite default the demo serves /predict -> 503 (no model).

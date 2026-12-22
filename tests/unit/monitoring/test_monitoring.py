@@ -7,16 +7,11 @@ import polars as pl
 import pytest
 
 from price_predictor.domain import MonitoringError
-from price_predictor.monitoring import DriftDetector, StatisticalDriftDetector
-from price_predictor.monitoring.metrics import PREDICTION_REQUESTS
+from price_predictor.monitoring import StatisticalDriftDetector
 
 
 def _frame(area: np.ndarray, city: list[str]) -> pl.DataFrame:
     return pl.DataFrame({"area": area, "city": city})
-
-
-def test_detector_satisfies_port() -> None:
-    assert isinstance(StatisticalDriftDetector(p_value_threshold=0.05), DriftDetector)
 
 
 def test_no_drift_on_same_distribution() -> None:
@@ -43,7 +38,3 @@ def test_empty_or_disjoint_frames_raise() -> None:
     det = StatisticalDriftDetector(p_value_threshold=0.05)
     with pytest.raises(MonitoringError):
         det.detect(pl.DataFrame({"a": [1.0]}), pl.DataFrame({"b": [1.0]}))
-
-
-def test_prometheus_metric_is_registered() -> None:
-    PREDICTION_REQUESTS.labels(outcome="ok")

@@ -1,5 +1,4 @@
 name: lightgbm
-estimator: lightgbm.LGBMRegressor
 params:
   n_estimators: 800
   num_leaves: 63

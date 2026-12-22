@@ -12,8 +12,11 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-# Layer 1: dependencies only (cached unless the lock changes).
-COPY pyproject.toml uv.lock README.md LICENSE ./
+# Dependencies first, so code changes do not reinstall them.
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
+COPY README.md LICENSE ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
@@ -26,12 +29,10 @@ FROM python:3.12-slim AS runtime
 RUN groupadd --system app && useradd --system --gid app --create-home app
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1 \
-    PP_CONFIGS_DIR=/app/configs
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
-COPY configs ./configs
 
 USER app
 EXPOSE 8000

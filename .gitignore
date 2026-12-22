@@ -24,7 +24,6 @@ coverage.xml
 # ML / data artifacts
 mlruns/
 mlflow.db
-*.duckdb
 data/raw/
 data/interim/
 data/processed/
@@ -40,9 +39,6 @@ artifacts/
 # Secrets / local env
 .env
 .env.local
-
-# Notebooks
-.ipynb_checkpoints/
 
 # OS / editors
 .DS_Store

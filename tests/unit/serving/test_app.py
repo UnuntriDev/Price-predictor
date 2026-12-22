@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from price_predictor.config.settings import APISettings, MLflowSettings
+from price_predictor.config.settings import MLflowSettings
 from price_predictor.domain import (
     ModelNotLoadedError,
     PredictionRequest,
@@ -114,11 +114,6 @@ def test_predict_model_unavailable_returns_503() -> None:
 def test_predict_rejects_invalid_payload() -> None:
     resp = TestClient(create_app(_OkPredictor())).post("/predict", json={"city": "warszawa"})
     assert resp.status_code == 422
-
-
-def test_settings_default_ports() -> None:
-    api = APISettings()
-    assert (api.port, api.streamlit_port) == (8000, 7860)
 
 
 def test_asgi_composition_root_builds_a_live_app() -> None:

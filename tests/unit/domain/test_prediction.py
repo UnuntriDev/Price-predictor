@@ -44,6 +44,23 @@ def test_request_rejects_price_field() -> None:
         PredictionRequest(**_req(), price_pln=1)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("square_meters", 10.0),
+        ("square_meters", 200.0),
+        ("rooms", 0),
+        ("latitude", 60.0),
+        ("longitude", 30.0),
+        ("ownership", "freehold"),
+        ("city", "berlin"),
+    ],
+)
+def test_request_rejects_out_of_range_or_unknown_value(field: str, value: object) -> None:
+    with pytest.raises(ValidationError, match=field):
+        PredictionRequest(**{**_req(), field: value})
+
+
 def test_request_rejects_future_build_year() -> None:
     with pytest.raises(ValidationError, match="build_year"):
         PredictionRequest(**_req(), build_year=datetime.now(UTC).year + 1)

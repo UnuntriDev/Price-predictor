@@ -6,16 +6,16 @@
 ## Context
 
 The project has two very different kinds of configuration: deployment
-environment + secrets (DB DSN, ports, tracking URI) and experiment
-composition (which model, search space, data window). Forcing both into
+environment + secrets (tracking URI, model stage) and experiment
+composition (which model, which parameters). Forcing both into
 one tool makes each awkward.
 
 ## Decision
 
 - **pydantic-settings** owns the runtime environment and secrets:
   validated, typed, `PP_`-prefixed, `SecretStr` for credentials.
-- **Hydra** owns experiment composition: `configs/` group tree, CLI
-  overrides, multirun.
+- **Hydra** owns the choice of model and its parameters: `configs/model`,
+  with CLI overrides such as `model=lightgbm`.
 
 They never read each other's sources. `compose_config()` is the only
 Hydra seam; `get_settings()` is the only environment seam.

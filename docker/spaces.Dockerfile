@@ -16,7 +16,11 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md LICENSE ./
+# Dependencies first, so code changes do not reinstall them.
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
+COPY README.md LICENSE ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
@@ -39,15 +43,11 @@ RUN apt-get update \
 # If unset, settings fall back to local sqlite (no model) and the demo
 # serves /predict -> 503 until a registry is configured.
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1 \
-    PP_CONFIGS_DIR=/app/configs \
-    PP_API__PORT=8000 \
-    PP_API__STREAMLIT_PORT=7860
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY src ./src
-COPY configs ./configs
 COPY docker/supervisord.conf /etc/supervisor/conf.d/price-predictor.conf
 
 RUN chown -R app:app /app

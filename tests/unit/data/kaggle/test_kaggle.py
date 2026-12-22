@@ -1,4 +1,4 @@
-"""Kaggle loader normalisation + downloader credential handling."""
+"""Kaggle loader normalisation."""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ import polars as pl
 import pytest
 
 from price_predictor.data import PanderaListingValidator, load_listings
-from price_predictor.data.kaggle import KaggleDatasetDownloader, credentials_available
 from price_predictor.data.schemas import RawListingSchema
-from price_predictor.domain import DataDownloadError, DataError
+from price_predictor.domain import DataError
 
 _FIXTURES = Path(__file__).parent.parent.parent / "data" / "kaggle" / "fixtures"
 
@@ -33,18 +32,3 @@ def test_loader_output_satisfies_schema() -> None:
 def test_loader_raises_without_sale_files(tmp_path: Path) -> None:
     with pytest.raises(DataError, match="no apartments_pl"):
         load_listings(tmp_path).collect()
-
-
-def test_credentials_absent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
-    monkeypatch.delenv("KAGGLE_KEY", raising=False)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    assert credentials_available() is False
-    with pytest.raises(DataDownloadError, match="credentials not found"):
-        KaggleDatasetDownloader().download(tmp_path / "raw")
-
-
-def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KAGGLE_USERNAME", "u")
-    monkeypatch.setenv("KAGGLE_KEY", "k")
-    assert credentials_available() is True

@@ -45,7 +45,6 @@ services:
       POSTGRES_DB: price_predictor
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U price_predictor"]
       interval: 10s
@@ -78,13 +77,8 @@ services:
       context: .
       dockerfile: docker/api.Dockerfile
     environment:
-      PP_ENV: local
-      PP_POSTGRES__HOST: postgres
-      PP_POSTGRES__PASSWORD: ${PP_POSTGRES__PASSWORD:-change-me}
       PP_MLFLOW__TRACKING_URI: http://mlflow:5000
     depends_on:
-      postgres:
-        condition: service_healthy
       mlflow:
         condition: service_started
     ports:
@@ -127,8 +121,8 @@ services:
       - "3000:3000"
 
   # On-demand drift job: `docker compose --profile tools run --rm evidently`.
-  # Reuses the API image (package + configs baked in) and writes the
-  # HTML report to ./artifacts on the host.
+  # Reuses the API image, reads ./data and writes the HTML report to
+  # ./artifacts on the host.
   evidently:
     profiles: ["tools"]
     build:
@@ -137,15 +131,10 @@ services:
     command:
       ["python", "-m", "price_predictor.monitoring.job"]
     environment:
-      PP_ENV: local
-      PP_POSTGRES__HOST: postgres
-      PP_POSTGRES__PASSWORD: ${PP_POSTGRES__PASSWORD:-change-me}
       PP_ARTIFACTS_DIR: /app/artifacts
     volumes:
+      - ./data:/app/data:ro
       - ./artifacts:/app/artifacts
-    depends_on:
-      postgres:
-        condition: service_healthy
 
 volumes:
   pgdata:
