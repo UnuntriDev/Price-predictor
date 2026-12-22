@@ -1,19 +1,27 @@
-"""Importing the UI module must have no Streamlit side effects."""
+"""Form logic: locations, validation, and what happens around a request."""
 
 from __future__ import annotations
 
-import pytest
+import json
+import urllib.error
+import urllib.request
+from email.message import Message
+from io import BytesIO
+from pathlib import Path
+from typing import Any
 
-from price_predictor.ui import main
-from price_predictor.ui.streamlit_app import (
-    _CITY_CENTRES,
-    _DISTRICT_CENTRE,
-    _DISTRICT_OTHER,
-    _margin_percent,
-    _model_badge,
-    _resolve_from_choice,
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from price_predictor.ui import main, streamlit_app
+from price_predictor.ui.locations import (
+    CITY_CENTRES,
+    DISTRICT_CENTRE,
+    DISTRICT_OTHER,
     _resolve_location,
+    resolve_from_choice,
 )
+from price_predictor.ui.streamlit_app import _floor_error, _margin_percent
 
 
 def test_main_is_callable() -> None:
@@ -25,7 +33,7 @@ def test_resolve_location_matches_known_district() -> None:
 
     assert location.matched is True
     assert location.label == "Mokotów"
-    assert (location.latitude, location.longitude) != _CITY_CENTRES["warszawa"]
+    assert (location.latitude, location.longitude) != CITY_CENTRES["warszawa"]
     assert location.centre_distance_km > 0
 
 
@@ -41,98 +49,111 @@ def test_resolve_location_falls_back_to_city_centre_for_unknown_text() -> None:
 
     assert location.matched is False
     assert location.label == "Gdańsk centrum"
-    assert (location.latitude, location.longitude) == _CITY_CENTRES["gdansk"]
+    assert (location.latitude, location.longitude) == CITY_CENTRES["gdansk"]
     assert location.centre_distance_km == 0.0
 
 
-def test_resolve_from_choice_centre_sentinel_uses_city_centre() -> None:
-    location = _resolve_from_choice("warszawa", _DISTRICT_CENTRE, "")
+def testresolve_from_choice_centre_sentinel_uses_city_centre() -> None:
+    location = resolve_from_choice("warszawa", DISTRICT_CENTRE, "")
 
     assert location.matched is True
-    assert (location.latitude, location.longitude) == _CITY_CENTRES["warszawa"]
+    assert (location.latitude, location.longitude) == CITY_CENTRES["warszawa"]
     assert location.centre_distance_km == 0.0
     assert "centrum" in location.label.lower()
 
 
-def test_resolve_from_choice_named_district_picks_district_coords() -> None:
-    location = _resolve_from_choice("warszawa", "Ursynów", "")
+def testresolve_from_choice_named_district_picks_district_coords() -> None:
+    location = resolve_from_choice("warszawa", "Ursynów", "")
 
     assert location.matched is True
     assert location.label == "Ursynów"
-    assert (location.latitude, location.longitude) != _CITY_CENTRES["warszawa"]
+    assert (location.latitude, location.longitude) != CITY_CENTRES["warszawa"]
     assert location.centre_distance_km > 0
 
 
-def test_resolve_from_choice_other_with_hint_falls_back_to_fuzzy_match() -> None:
-    location = _resolve_from_choice("krakow", _DISTRICT_OTHER, "Kazimierz, blisko Wisły")
+def testresolve_from_choice_other_with_hint_falls_back_to_fuzzy_match() -> None:
+    location = resolve_from_choice("krakow", DISTRICT_OTHER, "Kazimierz, blisko Wisły")
 
     assert location.matched is True
     assert location.label == "Kazimierz"
 
 
-def test_resolve_from_choice_other_with_unknown_hint_flags_unmatched() -> None:
-    location = _resolve_from_choice("krakow", _DISTRICT_OTHER, "zupełnie nieznany adres")
+def testresolve_from_choice_other_with_unknown_hint_flags_unmatched() -> None:
+    location = resolve_from_choice("krakow", DISTRICT_OTHER, "zupełnie nieznany adres")
 
     assert location.matched is False
-    assert (location.latitude, location.longitude) == _CITY_CENTRES["krakow"]
+    assert (location.latitude, location.longitude) == CITY_CENTRES["krakow"]
 
 
-def test_resolve_from_choice_unknown_district_raises() -> None:
-    # Programmer error: the UI builds the dropdown from _DISTRICTS, so a
+def testresolve_from_choice_unknown_district_raises() -> None:
+    # Programmer error: the UI builds the dropdown from DISTRICTS, so a
     # label not present in the city's list should surface loudly, not
     # silently degrade to the city centre.
     with pytest.raises(ValueError, match="unknown district"):
-        _resolve_from_choice("warszawa", "Atlantyda", "")
+        resolve_from_choice("warszawa", "Atlantyda", "")
 
 
-def test_resolve_from_choice_other_without_hint_uses_centre_silently() -> None:
-    location = _resolve_from_choice("gdansk", _DISTRICT_OTHER, "")
+def testresolve_from_choice_other_without_hint_uses_centre_silently() -> None:
+    location = resolve_from_choice("gdansk", DISTRICT_OTHER, "")
 
     # No hint => no warning => matched stays True (= "user accepts centre").
     assert location.matched is True
-    assert (location.latitude, location.longitude) == _CITY_CENTRES["gdansk"]
+    assert (location.latitude, location.longitude) == CITY_CENTRES["gdansk"]
 
 
 def test_margin_is_right_when_the_low_end_is_cut_at_zero() -> None:
     assert _margin_percent(price=150_000, high=355_000) == 137
 
 
-def test_model_badge_none_when_health_missing() -> None:
-    assert _model_badge(None) is None
-    assert _model_badge({"status": "ok"}) is None
-    assert _model_badge({"status": "ok", "model_info": None}) is None
+def test_floor_cannot_be_above_the_building() -> None:
+    assert _floor_error(floor=5, floor_count=5) is None
+    assert _floor_error(floor=6, floor_count=5) is not None
 
 
-def test_model_badge_renders_loaded_state() -> None:
-    badge = _model_badge(
-        {
-            "status": "ok",
-            "model_info": {
-                "name": "price-predictor",
-                "version": "1",
-                "stage": "production",
-                "loaded": True,
-            },
-        }
-    )
-    assert badge is not None
-    assert "price-predictor" in badge
-    assert "v1" in badge
-    assert "production" in badge
-    assert "załadowany" in badge
+class _Api:
+    """Answers the UI's HTTP calls; ``status`` decides how /predict ends."""
+
+    def __init__(self) -> None:
+        self.status = 200
+        self.payloads: list[dict[str, Any]] = []
+
+    def __call__(self, request: Any, timeout: float) -> BytesIO:
+        if isinstance(request, str):
+            return BytesIO(b"{}")
+        self.payloads.append(json.loads(request.data))
+        if self.status != 200:
+            raise urllib.error.HTTPError(request.full_url, self.status, "", Message(), None)
+        return BytesIO(b'{"predicted_price": 847123, "interval_low": 1, "interval_high": 900000}')
 
 
-def test_model_badge_renders_unloaded_state() -> None:
-    badge = _model_badge(
-        {
-            "status": "ok",
-            "model_info": {
-                "name": "price-predictor",
-                "version": "",
-                "stage": "production",
-                "loaded": False,
-            },
-        }
-    )
-    assert badge is not None
-    assert badge == "Model: `price-predictor` | stage `production` | nie załadowany"
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> _Api:
+    fake = _Api()
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    return fake
+
+
+def _open_form() -> AppTest:
+    return AppTest.from_file(str(Path(streamlit_app.__file__)), default_timeout=20).run()
+
+
+def test_failed_request_keeps_the_form_and_allows_a_retry(api: _Api) -> None:
+    api.status = 503
+    app = _open_form()
+    app.number_input[0].set_value(80.0)
+    app.button(key="submit").click().run()
+    assert len(app.error) == 1
+    assert app.number_input[0].value == 80.0
+
+    api.status = 200
+    app.button(key="submit").click().run()
+    assert not app.error
+    assert [p["square_meters"] for p in api.payloads] == [80.0, 80.0]
+
+
+def test_impossible_floor_blocks_the_request(api: _Api) -> None:
+    app = _open_form()
+    floor = next(field for field in app.number_input if field.label == "Piętro")
+    floor.set_value(9).run()
+    assert app.button(key="submit").disabled
+    assert api.payloads == []

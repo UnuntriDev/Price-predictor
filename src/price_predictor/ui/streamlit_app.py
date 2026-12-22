@@ -2,276 +2,64 @@
 
 Supervisord wires both processes in the HF Space container (ADR 0004).
 UI labels are Polish; API values stay lowercase ASCII to satisfy the
-domain enums.
+domain enums. Colours are in ``.streamlit/config.toml`` and ``style.css``.
 """
 
 from __future__ import annotations
 
 import json
-import math
 import os
-import re
-import unicodedata
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
+from price_predictor.ui.locations import (
+    CITY_NAMES,
+    DISTRICT_CENTRE,
+    DISTRICT_OTHER,
+    DISTRICTS,
+    LocationResolution,
+    resolve_from_choice,
+)
+
 API_URL = os.environ.get("PP_INTERNAL_API_URL", "http://127.0.0.1:8000")
 _TIMEOUT = 30
 
-# Keys match CityEnum values (lowercase ASCII).
-_CITY_CENTRES: dict[str, tuple[float, float]] = {
-    "warszawa": (52.2297, 21.0122),
-    "krakow": (50.0647, 19.9450),
-    "wroclaw": (51.1079, 17.0385),
-    "poznan": (52.4064, 16.9252),
-    "gdansk": (54.3520, 18.6466),
-    "gdynia": (54.5189, 18.5305),
-    "szczecin": (53.4285, 14.5528),
-    "bydgoszcz": (53.1235, 18.0084),
-    "lublin": (51.2465, 22.5684),
-    "katowice": (50.2649, 19.0238),
-    "bialystok": (53.1325, 23.1688),
-    "lodz": (51.7592, 19.4560),
-    "czestochowa": (50.8118, 19.1203),
-    "radom": (51.4027, 21.1471),
-    "rzeszow": (50.0413, 21.9990),
-}
-_CITY_PL: dict[str, str] = {
-    "warszawa": "Warszawa",
-    "krakow": "Kraków",
-    "wroclaw": "Wrocław",
-    "poznan": "Poznań",
-    "gdansk": "Gdańsk",
-    "gdynia": "Gdynia",
-    "szczecin": "Szczecin",
-    "bydgoszcz": "Bydgoszcz",
-    "lublin": "Lublin",
-    "katowice": "Katowice",
-    "bialystok": "Białystok",
-    "lodz": "Łódź",
-    "czestochowa": "Częstochowa",
-    "radom": "Radom",
-    "rzeszow": "Rzeszów",
-}
-_PROPERTY_TYPE_PL: dict[str, str] = {
-    "": "nie podano",
+_PROPERTY_TYPES: dict[str, str] = {
+    "": "Nie wiem",
     "apartmentBuilding": "Apartamentowiec",
     "blockOfFlats": "Blok",
     "tenement": "Kamienica",
 }
-_OWNERSHIP_PL: dict[str, str] = {
-    "condominium": "Własność",
+_OWNERSHIP: dict[str, str] = {
+    "condominium": "Pełna własność",
     "cooperative": "Spółdzielcze własnościowe",
-    "udział": "Udział",
+    "udział": "Udział we własności",
+}
+_AMENITIES: dict[str, str] = {
+    "has_parking": "Parking",
+    "has_balcony": "Balkon",
+    "has_elevator": "Winda",
+    "has_security": "Ochrona",
+    "has_storage": "Komórka lokatorska",
 }
 
-
-@dataclass(frozen=True)
-class LocationResolution:
-    """Coordinates the UI feeds into the API request."""
-
-    latitude: float
-    longitude: float
-    centre_distance_km: float
-    label: str
-    matched: bool
-
-
-@dataclass(frozen=True)
-class _KnownPlace:
-    label: str
-    latitude: float
-    longitude: float
-
-
-_DISTRICTS: dict[str, tuple[_KnownPlace, ...]] = {
-    "warszawa": (
-        _KnownPlace("Śródmieście", 52.2320, 21.0190),
-        _KnownPlace("Mokotów", 52.1930, 21.0340),
-        _KnownPlace("Wola", 52.2390, 20.9600),
-        _KnownPlace("Praga-Południe", 52.2450, 21.0830),
-        _KnownPlace("Ursynów", 52.1410, 21.0490),
-        _KnownPlace("Bielany", 52.2870, 20.9490),
-        _KnownPlace("Wilanów", 52.1650, 21.0900),
-    ),
-    "krakow": (
-        _KnownPlace("Stare Miasto", 50.0610, 19.9360),
-        _KnownPlace("Kazimierz", 50.0510, 19.9440),
-        _KnownPlace("Podgórze", 50.0390, 19.9570),
-        _KnownPlace("Krowodrza", 50.0800, 19.9180),
-        _KnownPlace("Nowa Huta", 50.0720, 20.0370),
-    ),
-    "wroclaw": (
-        _KnownPlace("Stare Miasto", 51.1100, 17.0320),
-        _KnownPlace("Krzyki", 51.0740, 17.0290),
-        _KnownPlace("Fabryczna", 51.1200, 16.9700),
-        _KnownPlace("Psie Pole", 51.1430, 17.1100),
-        _KnownPlace("Śródmieście", 51.1180, 17.0610),
-    ),
-    "poznan": (
-        _KnownPlace("Stare Miasto", 52.4080, 16.9340),
-        _KnownPlace("Jeżyce", 52.4140, 16.8950),
-        _KnownPlace("Grunwald", 52.3900, 16.8800),
-        _KnownPlace("Wilda", 52.3900, 16.9200),
-        _KnownPlace("Nowe Miasto", 52.3970, 16.9900),
-    ),
-    "gdansk": (
-        _KnownPlace("Śródmieście", 54.3480, 18.6540),
-        _KnownPlace("Wrzeszcz", 54.3800, 18.6000),
-        _KnownPlace("Oliwa", 54.4100, 18.5600),
-        _KnownPlace("Przymorze", 54.4140, 18.5900),
-        _KnownPlace("Morena", 54.3600, 18.5800),
-    ),
-    "gdynia": (
-        _KnownPlace("Śródmieście", 54.5190, 18.5400),
-        _KnownPlace("Orłowo", 54.4750, 18.5540),
-        _KnownPlace("Redłowo", 54.4920, 18.5440),
-        _KnownPlace("Chylonia", 54.5480, 18.4620),
-        _KnownPlace("Dąbrowa", 54.4720, 18.4700),
-    ),
-    "szczecin": (
-        _KnownPlace("Śródmieście", 53.4280, 14.5530),
-        _KnownPlace("Pogodno", 53.4400, 14.5000),
-        _KnownPlace("Gumieńce", 53.4050, 14.4850),
-        _KnownPlace("Niebuszewo", 53.4550, 14.5500),
-        _KnownPlace("Warszewo", 53.4780, 14.5450),
-    ),
-    "bydgoszcz": (
-        _KnownPlace("Śródmieście", 53.1230, 18.0080),
-        _KnownPlace("Fordon", 53.1500, 18.1700),
-        _KnownPlace("Bartodzieje", 53.1300, 18.0450),
-        _KnownPlace("Wyżyny", 53.1030, 18.0300),
-        _KnownPlace("Szwederowo", 53.1110, 17.9900),
-    ),
-    "lublin": (
-        _KnownPlace("Śródmieście", 51.2470, 22.5680),
-        _KnownPlace("Czechów", 51.2750, 22.5400),
-        _KnownPlace("Wieniawa", 51.2520, 22.5350),
-        _KnownPlace("Czuby", 51.2300, 22.5100),
-        _KnownPlace("Bronowice", 51.2390, 22.5900),
-    ),
-    "katowice": (
-        _KnownPlace("Śródmieście", 50.2600, 19.0200),
-        _KnownPlace("Ligota", 50.2200, 18.9700),
-        _KnownPlace("Koszutka", 50.2740, 19.0200),
-        _KnownPlace("Brynów", 50.2350, 19.0150),
-        _KnownPlace("Dąb", 50.2720, 18.9900),
-    ),
-    "bialystok": (
-        _KnownPlace("Centrum", 53.1320, 23.1680),
-        _KnownPlace("Bojary", 53.1360, 23.1760),
-        _KnownPlace("Antoniuk", 53.1450, 23.1350),
-        _KnownPlace("Piasta", 53.1260, 23.1900),
-        _KnownPlace("Wysoki Stoczek", 53.1500, 23.1250),
-    ),
-    "lodz": (
-        _KnownPlace("Śródmieście", 51.7680, 19.4560),
-        _KnownPlace("Bałuty", 51.8000, 19.4550),
-        _KnownPlace("Polesie", 51.7600, 19.4100),
-        _KnownPlace("Widzew", 51.7600, 19.5300),
-        _KnownPlace("Górna", 51.7300, 19.4700),
-    ),
-    "czestochowa": (
-        _KnownPlace("Śródmieście", 50.8110, 19.1200),
-        _KnownPlace("Tysiąclecie", 50.8270, 19.1250),
-        _KnownPlace("Raków", 50.7850, 19.1650),
-        _KnownPlace("Północ", 50.8350, 19.1000),
-        _KnownPlace("Wrzosowiak", 50.7900, 19.1350),
-    ),
-    "radom": (
-        _KnownPlace("Śródmieście", 51.4020, 21.1470),
-        _KnownPlace("Ustronie", 51.3900, 21.1650),
-        _KnownPlace("Gołębiów", 51.4300, 21.1550),
-        _KnownPlace("Michałów", 51.4250, 21.1200),
-        _KnownPlace("Zamłynie", 51.4050, 21.1200),
-    ),
-    "rzeszow": (
-        _KnownPlace("Śródmieście", 50.0410, 21.9990),
-        _KnownPlace("Baranówka", 50.0600, 21.9850),
-        _KnownPlace("Nowe Miasto", 50.0250, 22.0150),
-        _KnownPlace("Drabinianka", 50.0150, 21.9950),
-        _KnownPlace("Pobitno", 50.0400, 22.0300),
-    ),
+# Test-set results of the registered versions, from the README. /health has
+# no metrics, so a version missing here gets a link to the registry instead.
+_EVALUATION: dict[str, dict[str, str]] = {
+    "4": {
+        "Algorytm": "XGBoost",
+        "Średni błąd (MAE)": "92 139 zł",
+        "RMSE": "141 526 zł",
+        "R²": "0,880",
+        "Przedział 90%": "± 23,6% ceny, w teście objął 89,7% ogłoszeń",
+    },
 }
-
-# NFKD doesn't decompose 'ł', so handle it manually before stripping marks.
-_POLISH_TRANSLATION = str.maketrans({"ł": "l", "Ł": "l"})
-
-# Sentinels for the district dropdown. Picked to never collide with a
-# real label.
-_DISTRICT_CENTRE = "__centre__"
-_DISTRICT_OTHER = "__other__"
-
-
-def _normalise_location(text: str) -> str:
-    asciiish = unicodedata.normalize("NFKD", text.casefold().translate(_POLISH_TRANSLATION))
-    no_accents = "".join(ch for ch in asciiish if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]+", " ", no_accents).strip()
-
-
-def _haversine_km(start: tuple[float, float], end: tuple[float, float]) -> float:
-    lat1, lon1 = (math.radians(value) for value in start)
-    lat2, lon2 = (math.radians(value) for value in end)
-    dlat = lat2 - lat1
-    dlon = lon2 - lon1
-    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 6_371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-
-def _city_centre_location(city: str) -> LocationResolution:
-    centre = _CITY_CENTRES[city]
-    return LocationResolution(
-        latitude=centre[0],
-        longitude=centre[1],
-        centre_distance_km=0.0,
-        label=f"{_CITY_PL[city]} centrum",
-        matched=True,
-    )
-
-
-def _place_location(city: str, place: _KnownPlace) -> LocationResolution:
-    centre = _CITY_CENTRES[city]
-    point = (place.latitude, place.longitude)
-    return LocationResolution(
-        latitude=place.latitude,
-        longitude=place.longitude,
-        centre_distance_km=round(_haversine_km(centre, point), 2),
-        label=place.label,
-        matched=True,
-    )
-
-
-def _resolve_location(city: str, address_or_district: str) -> LocationResolution:
-    query = _normalise_location(address_or_district)
-    if query:
-        for place in _DISTRICTS.get(city, ()):
-            if re.search(rf"\b{re.escape(_normalise_location(place.label))}\b", query):
-                return _place_location(city, place)
-        return replace(_city_centre_location(city), matched=False)
-    return _city_centre_location(city)
-
-
-def _resolve_from_choice(
-    city: str,
-    district_choice: str,
-    address_hint: str,
-) -> LocationResolution:
-    if district_choice == _DISTRICT_CENTRE:
-        return _city_centre_location(city)
-    if district_choice == _DISTRICT_OTHER:
-        return _resolve_location(city, address_hint)
-
-    for place in _DISTRICTS.get(city, ()):
-        if place.label == district_choice:
-            return _place_location(city, place)
-
-    # The dropdown is built from _DISTRICTS, so this is a bug in the caller.
-    msg = f"unknown district {district_choice!r} for city {city!r}"
-    raise ValueError(msg)
+_REGISTRY_URL = "https://dagshub.com/UnuntriDev/Price-predictor.mlflow"
+_REPO_URL = "https://github.com/UnuntriDev/Price-predictor"
 
 
 def _call_predict(payload: dict[str, Any]) -> dict[str, Any]:
@@ -298,8 +86,36 @@ def _fetch_health() -> dict[str, Any] | None:
         return None
 
 
-def _fmt_pln(value: int | float) -> str:
-    return f"{round(value):,} PLN".replace(",", " ")
+def _error_message(exc: Exception) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code == 503:
+            return "Model jest chwilowo niedostępny. Spróbuj ponownie za chwilę."
+        if exc.code == 422:
+            return "Model nie przyjął tych danych. Sprawdź wartości w formularzu."
+        return f"Nie udało się obliczyć ceny (błąd {exc.code}). Spróbuj ponownie."
+    return "Brak połączenia z usługą wyceny. Spróbuj ponownie za chwilę."
+
+
+def _floor_error(floor: int, floor_count: int) -> str | None:
+    if floor <= floor_count:
+        return None
+    return f"Piętro mieszkania ({floor}) jest wyższe niż liczba pięter w budynku ({floor_count})."
+
+
+def _group(value: float) -> str:
+    """Digits grouped with a no-break space, as in 847 000."""
+    return f"{round(value):,}".replace(",", "\u00a0")
+
+
+def _fmt_price(value: float) -> str:
+    """Rounded to 1,000 PLN: more digits would suggest precision the model lacks."""
+    return f"{_group(round(value, -3))}\u00a0zł"
+
+
+def _fmt_rooms(rooms: int) -> str:
+    if rooms == 1:
+        return "1 pokój"
+    return f"{rooms} pokoje" if rooms in (2, 3, 4) else f"{rooms} pokoi"
 
 
 def _margin_percent(price: int, high: int) -> int:
@@ -307,121 +123,107 @@ def _margin_percent(price: int, high: int) -> int:
     return round((high - price) / price * 100)
 
 
-def _model_badge(health: dict[str, Any] | None) -> str | None:
-    if not health:
-        return None
-    info = health.get("model_info")
-    if not info:
-        return None
-    name = info.get("name", "?")
-    # Empty until the model is loaded.
-    version = f" v{info['version']}" if info.get("version") else ""
-    stage = info.get("stage", "?")
-    state = "załadowany" if info.get("loaded") else "nie załadowany"
-    return f"Model: `{name}`{version} | stage `{stage}` | {state}"
+def _facts(items: dict[str, str]) -> str:
+    rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in items.items())
+    return f'<dl class="facts">{rows}</dl>'
 
 
-def main() -> None:
-    """Render the valuation page."""
-    st.set_page_config(page_title="PricePredictor", layout="centered")
-    st.title("PricePredictor")
-    st.caption(
-        "Szacuje cenę ofertową mieszkania w 15 polskich miastach. "
-        "Model uczył się na ogłoszeniach od sierpnia 2023 do czerwca 2024."
-    )
-
-    badge = _model_badge(_fetch_health())
-    if badge is not None:
-        st.caption(badge)
-
-    # Outside the form: widgets inside st.form don't trigger reruns
-    # until submit, so the district list below wouldn't refresh.
-    city = st.selectbox(
-        "Miasto",
-        list(_CITY_PL),
-        index=0,
-        format_func=lambda v: _CITY_PL[v],
-    )
-
-    districts = _DISTRICTS.get(city, ())
-    district_options: list[str] = [_DISTRICT_CENTRE, *(p.label for p in districts), _DISTRICT_OTHER]
-    district_labels: dict[str, str] = {
-        _DISTRICT_CENTRE: f"Centrum ({_CITY_PL[city]})",
-        _DISTRICT_OTHER: "Inna lokalizacja w mieście…",
+def _summary(payload: dict[str, Any], location: LocationResolution) -> dict[str, str]:
+    city = CITY_NAMES[payload["city"]]
+    if location.centre_distance_km:
+        distance = f"{location.centre_distance_km:.1f}".replace(".", ",")
+        place = f"{city}, {location.label} ({distance} km od centrum)"
+    else:
+        place = f"{city}, centrum"
+    building = f"{payload['build_year']} r."
+    if "property_type" in payload:
+        building = f"{_PROPERTY_TYPES[payload['property_type']]}, {building}"
+    amenities = [label.lower() for key, label in _AMENITIES.items() if payload[key]]
+    area = f"{payload['square_meters']:g}".replace(".", ",")
+    return {
+        "Lokalizacja": place,
+        "Mieszkanie": f"{area} m², {_fmt_rooms(payload['rooms'])}, "
+        f"piętro {payload['floor']} z {payload['floor_count']}",
+        "Budynek": building,
+        "Udogodnienia": ", ".join(amenities) or "brak",
     }
 
-    with st.form("predict"):
-        col1, col2 = st.columns(2)
-        with col1:
-            district_choice = st.selectbox(
-                "Dzielnica",
-                district_options,
-                format_func=lambda v: district_labels.get(v, v),
-                help=(
-                    "Model zna tylko miasto i odległość od centrum. "
-                    "Z dzielnicy wyliczamy tę odległość, jej nazwa nie "
-                    "wpływa na cenę."
-                ),
-            )
-            address_hint = st.text_input(
-                "Adres pomocniczy (opcjonalny)",
-                placeholder="np. Mokotów, ul. Puławska 15",
-                help=(
-                    "Używany tylko przy opcji „Inna lokalizacja w mieście…”. "
-                    "Szukamy w nim nazwy dzielnicy z listy."
-                ),
-            )
-            square_meters = st.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
-            rooms = st.number_input("Liczba pokoi", 1, 10, 3, step=1)
-            floor = st.number_input("Piętro", 0, 30, 2, step=1)
-        with col2:
-            floor_count = st.number_input("Liczba pięter w budynku", 1, 30, 5, step=1)
-            build_year = st.number_input("Rok budowy", 1850, 2024, 2010, step=1)
-            poi_count = st.number_input(
-                "Liczba usług w pobliżu",
-                0,
-                200,
-                20,
-                step=1,
-                help="Szkoły, przychodnie, poczty, przedszkola, restauracje, uczelnie i apteki.",
-            )
-            property_type = st.selectbox(
-                "Typ budynku",
-                list(_PROPERTY_TYPE_PL),
-                format_func=lambda v: _PROPERTY_TYPE_PL[v],
-            )
-            ownership = st.selectbox(
-                "Forma własności",
-                list(_OWNERSHIP_PL),
-                format_func=lambda v: _OWNERSHIP_PL[v],
-            )
 
-        st.markdown("**Udogodnienia**")
-        a1, a2, a3, a4, a5 = st.columns(5)
-        with a1:
-            has_parking = st.checkbox("Parking", value=False)
-        with a2:
-            has_balcony = st.checkbox("Balkon", value=True)
-        with a3:
-            has_elevator = st.checkbox("Winda", value=False)
-        with a4:
-            has_security = st.checkbox("Ochrona", value=False)
-        with a5:
-            has_storage = st.checkbox("Komórka", value=False)
-
-        with st.container(horizontal_alignment="right"):
-            submitted = st.form_submit_button("Oszacuj cenę", type="primary")
-
-    if not submitted:
-        st.info(
-            "Wypełnij formularz i kliknij **Oszacuj cenę**. Formularz nie "
-            "pyta o stan i materiał budynku, więc model traktuje je jako "
-            "nieznane. Za odległości do szkoły, apteki i innych usług "
-            "przyjmuje wartości typowe dla całego zbioru."
+def _location_section() -> tuple[str, LocationResolution]:
+    with st.container(key="section-location"):
+        st.header("Lokalizacja", anchor=False)
+        left, right = st.columns(2)
+        city = left.selectbox("Miasto", list(CITY_NAMES), format_func=CITY_NAMES.__getitem__)
+        districts = [place.label for place in DISTRICTS[city]]
+        special = {DISTRICT_CENTRE: "Centrum miasta", DISTRICT_OTHER: "Inna (wpiszę adres)"}
+        district = right.selectbox(
+            "Dzielnica",
+            [DISTRICT_CENTRE, *districts, DISTRICT_OTHER],
+            format_func=lambda value: special.get(value, value),
+            help="Służy do wyliczenia odległości od centrum. Sama nazwa nie wpływa na cenę.",
         )
-        return
+        other = district == DISTRICT_OTHER
+        address = st.text_input(
+            "Adres (opcjonalnie)",
+            placeholder=f"np. {districts[1]}, ul. Ogrodowa 5"
+            if other
+            else "Tylko dla dzielnicy „Inna”",
+            disabled=not other,
+            help="Szukamy w nim nazwy dzielnicy z listy. Samej ulicy nie rozpoznamy.",
+        )
+        location = resolve_from_choice(city, district, address)
+        if other and not location.matched:
+            st.caption(":orange[Nie znamy tego miejsca. Do wyceny przyjmiemy centrum miasta.]")
+    return city, location
 
-    location = _resolve_from_choice(city, district_choice, address_hint)
+
+def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
+    """Draw the fields; return the request, the location and whether it is valid."""
+    city, location = _location_section()
+
+    with st.container(key="section-flat"):
+        st.header("Parametry mieszkania", anchor=False)
+        left, right = st.columns(2)
+        square_meters = left.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
+        rooms = right.number_input("Liczba pokoi", 1, 10, 3, step=1)
+        left, right = st.columns(2)
+        floor = left.number_input("Piętro", 0, 30, 2, step=1, help="Parter to 0.")
+        ownership = right.selectbox(
+            "Forma własności", list(_OWNERSHIP), format_func=_OWNERSHIP.__getitem__
+        )
+
+    with st.container(key="section-building"):
+        st.header("Parametry budynku", anchor=False)
+        left, right = st.columns(2)
+        build_year = left.number_input("Rok budowy", 1850, 2024, 2010, step=1)
+        floor_count = right.number_input("Liczba pięter w budynku", 1, 30, 5, step=1)
+        floor_error = _floor_error(floor, floor_count)
+        if floor_error:
+            st.caption(f":red[{floor_error}]")
+        left, right = st.columns(2)
+        property_type = left.selectbox(
+            "Typ budynku", list(_PROPERTY_TYPES), format_func=_PROPERTY_TYPES.__getitem__
+        )
+        poi_count = right.number_input(
+            "Liczba usług w pobliżu",
+            0,
+            200,
+            20,
+            step=1,
+            help=(
+                "Szkoły, przychodnie, poczty, przedszkola, restauracje, uczelnie i apteki "
+                "w promieniu około 500 m. W połowie ogłoszeń jest ich od 7 do 24."
+            ),
+        )
+
+    with st.container(key="section-amenities"):
+        st.header("Udogodnienia", anchor=False)
+        with st.container(horizontal=True, gap="xsmall"):
+            amenities = {
+                key: st.checkbox(label, value=key == "has_balcony", width="content")
+                for key, label in _AMENITIES.items()
+            }
+
     payload: dict[str, Any] = {
         "city": city,
         "square_meters": float(square_meters),
@@ -434,46 +236,134 @@ def main() -> None:
         "centre_distance_km": location.centre_distance_km,
         "poi_count": int(poi_count),
         "ownership": ownership,
-        "has_parking": bool(has_parking),
-        "has_balcony": bool(has_balcony),
-        "has_elevator": bool(has_elevator),
-        "has_security": bool(has_security),
-        "has_storage": bool(has_storage),
+        **amenities,
     }
     if property_type:
         payload["property_type"] = property_type
+    return payload, location, floor_error is None
 
+
+def _start_prediction() -> None:
+    st.session_state["pending"] = True
+
+
+def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
+    """Call the API once and keep the outcome for the next run of the script."""
+    outcome: dict[str, Any]
     try:
-        result = _call_predict(payload)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 503:
-            st.warning("Model jest chwilowo niedostępny. Spróbuj ponownie za chwilę.")
-            return
-        detail = exc.read().decode("utf-8", errors="replace")
-        st.error(f"API zwróciło HTTP {exc.code}: {detail}")
-        return
-    except urllib.error.URLError as exc:
-        st.error(f"Nie udało się połączyć z API: {exc.reason}")
-        return
+        outcome = {
+            "payload": payload,
+            "summary": _summary(payload, location),
+            "result": _call_predict(payload),
+        }
+    except (urllib.error.URLError, TimeoutError) as exc:
+        outcome = {"error": _error_message(exc)}
+    st.session_state["outcome"] = outcome
+    st.session_state["pending"] = False
 
-    price = result["predicted_price"]
-    lo = result.get("interval_low")
-    hi = result.get("interval_high")
-    if district_choice == _DISTRICT_OTHER and address_hint and not location.matched:
-        st.warning(
-            "Nie rozpoznano tego adresu, więc użyto centrum miasta. "
-            "Dokładniejszy wynik da wybór dzielnicy z listy."
-        )
-    st.success(f"Szacowana cena: **{_fmt_pln(price)}**")
-    if lo is not None and hi is not None:
-        st.metric(
-            label=f"Przedział 90% (± {_margin_percent(price, hi)}%)",
-            value=f"{_fmt_pln(lo)} do {_fmt_pln(hi)}",
-            help="W danych testowych około 90% cen mieściło się w takim przedziale.",
-        )
-    st.caption(
-        f"Przyjęta lokalizacja: {location.label}, {location.centre_distance_km:.1f} km od centrum."
+
+def _show_result(outcome: dict[str, Any], payload: dict[str, Any]) -> None:
+    result, square_meters = outcome["result"], outcome["payload"]["square_meters"]
+    price, low, high = (
+        result["predicted_price"],
+        result.get("interval_low"),
+        result.get("interval_high"),
     )
+    interval = ""
+    if low is not None and high is not None:
+        interval = (
+            f'<p class="interval"><span>Przedział 90% (± {_margin_percent(price, high)}%)</span>'
+            f"<strong>od {_fmt_price(low)} do {_fmt_price(high)}</strong>"
+            "<span>W danych testowych około 90% cen mieściło się w takim przedziale.</span></p>"
+        )
+    st.html(
+        '<p class="price-label">Szacunkowa cena ofertowa</p>'
+        f'<p class="price">{_fmt_price(price)}</p>'
+        f'<p class="price-per-metre">{_group(round(price / square_meters, -2))}\u00a0zł/m²</p>'
+        f"{interval}"
+    )
+    if payload != outcome["payload"]:
+        st.caption(":orange[Dane w formularzu się zmieniły. Oszacuj cenę ponownie.]")
+    st.html(_facts(outcome["summary"]))
+    st.caption(
+        "To szacunek ceny z ogłoszenia, a nie ceny sprzedaży. Model zna ceny do czerwca "
+        "2024 i nie wie, w jakim stanie jest mieszkanie."
+    )
+
+
+def _about_model() -> None:
+    info: dict[str, Any] = (_fetch_health() or {}).get("model_info") or {}
+    if not info:
+        status, version = "brak połączenia z usługą wyceny", ""
+    elif info.get("loaded"):
+        status, version = f"wczytany, etap {info['stage']}", info["version"]
+    else:
+        status, version = "wczytuje się", ""
+    if not version:
+        _fetch_health.clear()  # Check again on the next run, not in 30 seconds.
+
+    with st.expander("O modelu"):
+        facts = {"Status": status}
+        if version:
+            facts["Wersja"] = f"{info['name']} v{version}"
+        facts |= _EVALUATION.get(version, {})
+        facts["Dane"] = (
+            "195 568 ogłoszeń sprzedaży (92 967 mieszkań) od sierpnia 2023 do czerwca 2024"
+        )
+        facts["Miasta"] = ", ".join(CITY_NAMES.values())
+        st.html(_facts(facts))
+        st.markdown(
+            "**Ograniczenia**\n"
+            "- Model uczył się na historycznych cenach **ofertowych**, a nie transakcyjnych. "
+            "Wynik nie jest gwarantowaną ani aktualną wartością nieruchomości.\n"
+            "- Z lokalizacji zna miasto i odległość od centrum, ale nie dzielnicę.\n"
+            "- Formularz nie pyta o stan i materiał budynku, więc model traktuje je jako "
+            "nieznane. Za odległości do szkoły, apteki i innych usług przyjmuje wartości "
+            "typowe dla danych.\n\n"
+            f"[Kod i opis projektu]({_REPO_URL}) oraz [rejestr modeli i metryki]({_REGISTRY_URL})"
+        )
+
+
+def main() -> None:
+    """Render the valuation page."""
+    st.set_page_config(page_title="PricePredictor", layout="wide")
+    st.html(Path(__file__).with_name("style.css"))
+    st.title("PricePredictor", anchor=False)
+    st.html(
+        '<p class="lead">Sprawdź szacunkową cenę ofertową mieszkania '
+        "w jednym z 15 polskich miast.</p>"
+    )
+
+    pending = st.session_state.get("pending", False)
+    form, side = st.columns([8, 5], gap="large")
+    with form:
+        payload, location, valid = _form()
+        # Disabled while a request runs, so one click sends one request.
+        st.button(
+            "Obliczam cenę…" if pending else "Oszacuj cenę mieszkania",
+            key="submit",
+            type="primary",
+            width="stretch",
+            disabled=pending or not valid,
+            on_click=_start_prediction,
+        )
+    outcome = st.session_state.get("outcome")
+    # st.empty drops the previous content as soon as the spinner replaces it.
+    with side, st.container(key="result"), st.empty():
+        if pending:
+            with st.spinner("Obliczam cenę…"):
+                _predict(payload, location)
+            st.rerun()
+        with st.container():
+            if outcome is None:
+                st.caption("Uzupełnij dane i oszacuj cenę. Wynik pojawi się w tym miejscu.")
+            elif "error" in outcome:
+                st.error(outcome["error"])
+                st.caption("Wpisane dane zostały w formularzu.")
+            else:
+                _show_result(outcome, payload)
+    with st.container(key="about"):
+        _about_model()
 
 
 if __name__ == "__main__":
