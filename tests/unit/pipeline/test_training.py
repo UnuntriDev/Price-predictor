@@ -99,7 +99,8 @@ def test_end_to_end_run() -> None:
     assert result.recommendation.incumbent is None
 
     assert isinstance(registry.logged, ConformalModel)
-    assert registry.logged.conformal_q > 0.0
+    assert registry.logged.interval_ratio > 0.0
+    assert 0.5 < registry.metrics["interval_coverage"] <= 1.0
     assert registry.metrics["mae"] == result.report.mae
 
 

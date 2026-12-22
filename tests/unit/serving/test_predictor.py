@@ -37,14 +37,17 @@ _REQUEST = PredictionRequest(
 
 
 class _Model:
-    def __init__(self, value: float, conformal_q: float | None = None) -> None:
+    def __init__(self, value: float) -> None:
         self._value = value
-        if conformal_q is not None:
-            self.conformal_q = conformal_q
 
     def predict(self, frame: Any) -> list[float]:
         assert frame.shape[0] == 1
         return [self._value]
+
+
+class _IntervalModel(_Model):
+    def half_width(self, price: float) -> float:
+        return 0.05 * price
 
 
 class _Registry:
@@ -90,9 +93,7 @@ def test_predict_rounds_to_int_without_interval() -> None:
 
 
 def test_predict_uses_conformal_band_when_present() -> None:
-    pred = ModelBackedPredictor(
-        _Registry(_Model(500_000.0, conformal_q=25_000.0)), "price-predictor"
-    )
+    pred = ModelBackedPredictor(_Registry(_IntervalModel(500_000.0)), "price-predictor")
     out = pred.predict(_REQUEST)
     assert out.interval_low == 475_000
     assert out.interval_high == 525_000

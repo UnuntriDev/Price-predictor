@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
@@ -81,7 +82,13 @@ def _json_error(status_code: int, detail: str) -> JSONResponse:
 
 
 def _register_error_handlers(app: FastAPI) -> None:
-    """Domain exceptions → HTTP status codes."""
+    """Map errors to HTTP status codes."""
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI echoes the bad value by default, which fails for Infinity and NaN.
+        errors = [{key: err[key] for key in ("loc", "msg", "type")} for err in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     @app.exception_handler(ServingError)
     async def _serving(_request: Request, exc: ServingError) -> JSONResponse:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Event
@@ -116,6 +117,15 @@ def test_predict_model_unavailable_returns_503() -> None:
 def test_predict_rejects_invalid_payload() -> None:
     resp = TestClient(create_app(_OkPredictor())).post("/predict", json={"city": "warszawa"})
     assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("value", ["Infinity", "NaN", "1e400"])
+def test_predict_rejects_numbers_json_cannot_echo(value: str) -> None:
+    body = json.dumps({**_PAYLOAD, "centre_distance_km": "X"}).replace('"X"', value)
+    client = TestClient(create_app(_OkPredictor()), raise_server_exceptions=False)
+    resp = client.post("/predict", content=body, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["loc"] == ["body", "centre_distance_km"]
 
 
 def test_asgi_composition_root_builds_a_live_app() -> None:

@@ -269,8 +269,7 @@ def _resolve_from_choice(
         if place.label == district_choice:
             return _place_location(city, place)
 
-    # The UI builds the dropdown from _DISTRICTS, so reaching here means
-    # the caller passed something we never offered, so surface it.
+    # The dropdown is built from _DISTRICTS, so this is a bug in the caller.
     msg = f"unknown district {district_choice!r} for city {city!r}"
     raise ValueError(msg)
 
@@ -303,6 +302,11 @@ def _fmt_pln(value: int | float) -> str:
     return f"{round(value):,} PLN".replace(",", " ")
 
 
+def _margin_percent(price: int, high: int) -> int:
+    """Interval as ± percent. The low end can be cut at zero, so use the high one."""
+    return round((high - price) / price * 100)
+
+
 def _model_badge(health: dict[str, Any] | None) -> str | None:
     if not health:
         return None
@@ -321,8 +325,8 @@ def main() -> None:
     st.set_page_config(page_title="PricePredictor", layout="centered")
     st.title("PricePredictor")
     st.caption(
-        "Wycena polskich mieszkań z przedziałami conformal · "
-        "model pobierany z rejestru MLflow przy starcie kontenera"
+        "Szacuje cenę ofertową mieszkania w 15 polskich miastach. "
+        "Model uczył się na ogłoszeniach od sierpnia 2023 do czerwca 2024."
     )
 
     badge = _model_badge(_fetch_health())
@@ -353,9 +357,9 @@ def main() -> None:
                 district_options,
                 format_func=lambda v: district_labels.get(v, v),
                 help=(
-                    "Wybierz dzielnicę z listy. Wartość wpływa na "
-                    "współrzędne i odległość od centrum, których model "
-                    "używa jako cech."
+                    "Model zna tylko miasto i odległość od centrum. "
+                    "Z dzielnicy wyliczamy tę odległość, jej nazwa nie "
+                    "wpływa na cenę."
                 ),
             )
             address_hint = st.text_input(
@@ -368,7 +372,14 @@ def main() -> None:
         with col2:
             floor_count = st.number_input("Liczba pięter w budynku", 1, 30, 5, step=1)
             build_year = st.number_input("Rok budowy", 1850, 2024, 2010, step=1)
-            poi_count = st.number_input("Liczba punktów POI w pobliżu", 0, 200, 20, step=1)
+            poi_count = st.number_input(
+                "Liczba usług w pobliżu",
+                0,
+                200,
+                20,
+                step=1,
+                help="Szkoły, przychodnie, poczty, przedszkola, restauracje, uczelnie i apteki.",
+            )
             property_type = st.selectbox(
                 "Typ budynku",
                 list(_PROPERTY_TYPE_PL),
@@ -397,9 +408,10 @@ def main() -> None:
 
     if not submitted:
         st.info(
-            "Wypełnij formularz i kliknij **Oszacuj cenę**. Model jest "
-            "pobierany z rejestru MLflow przy starcie kontenera; każde "
-            "kolejne zapytanie odpowiada w ≈ 50 ms."
+            "Wypełnij formularz i kliknij **Oszacuj cenę**. Formularz nie "
+            "pyta o stan i materiał budynku, więc model traktuje je jako "
+            "nieznane. Za odległości do szkoły, apteki i innych usług "
+            "przyjmuje wartości typowe dla całego zbioru."
         )
         return
 
@@ -428,6 +440,9 @@ def main() -> None:
     try:
         result = _call_predict(payload)
     except urllib.error.HTTPError as exc:
+        if exc.code == 503:
+            st.warning("Model jest chwilowo niedostępny. Spróbuj ponownie za chwilę.")
+            return
         detail = exc.read().decode("utf-8", errors="replace")
         st.error(f"API zwróciło HTTP {exc.code}: {detail}")
         return
@@ -440,20 +455,18 @@ def main() -> None:
     hi = result.get("interval_high")
     if district_choice == _DISTRICT_OTHER and address_hint and not location.matched:
         st.warning(
-            "Nie rozpoznano podanego adresu lokalnie, więc użyto centrum miasta. "
-            "Model nie wysyła adresu do zewnętrznego geokodera. Wybierz "
-            "dzielnicę z listy, jeśli chcesz wpłynąć na współrzędne."
+            "Nie rozpoznano tego adresu, więc użyto centrum miasta. "
+            "Dokładniejszy wynik da wybór dzielnicy z listy."
         )
     st.success(f"Szacowana cena: **{_fmt_pln(price)}**")
     if lo is not None and hi is not None:
         st.metric(
-            label="Przedział ufności conformal (90%)",
+            label=f"Przedział 90% (± {_margin_percent(price, hi)}%)",
             value=f"{_fmt_pln(lo)} do {_fmt_pln(hi)}",
-            delta=f"± {_fmt_pln((hi - lo) / 2)}",
+            help="W danych testowych około 90% cen mieściło się w takim przedziale.",
         )
     st.caption(
-        f"Lokalizacja użyta przez model: {location.label}, "
-        f"{location.centre_distance_km:.1f} km od centrum."
+        f"Przyjęta lokalizacja: {location.label}, {location.centre_distance_km:.1f} km od centrum."
     )
 
 

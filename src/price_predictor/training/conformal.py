@@ -1,8 +1,9 @@
 """Split-conformal regression (ADR 0008).
 
-Calibrate on a held-out split, then every prediction gets ± q where q is
-the conformal-adjusted quantile of |residuals|. Marginal coverage is
-≥ 1 - alpha by construction (finite-sample, no distributional assumption).
+Errors grow with the price, so they are measured as a share of the
+predicted price. The interval is ± that share, taken as the
+conformal-adjusted quantile on a held-out split. At least 1 - alpha of new
+prices fall inside on average, whatever the error distribution.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ class IntervalPrediction(NamedTuple):
 
 
 class ConformalRegressor:
-    """Wraps a fitted regressor with a calibrated ± interval."""
+    """Wraps a fitted regressor with a calibrated ± share of the price."""
 
     def __init__(self, estimator: Any, alpha: float = 0.1) -> None:
         if not 0.0 < alpha < 1.0:
@@ -33,36 +34,36 @@ class ConformalRegressor:
             raise TrainingError(msg)
         self._estimator = estimator
         self._alpha = alpha
-        self._q: float | None = None
+        self._ratio: float | None = None
 
     def calibrate(
         self,
         x_cal: Any,
         y_cal: npt.NDArray[np.float64],
     ) -> Self:
-        """Set ``q`` from absolute residuals on the calibration split."""
+        """Set ``ratio`` from relative errors on the calibration split."""
         n = int(y_cal.shape[0])
         if n == 0:
             msg = "conformal calibration set is empty"
             raise TrainingError(msg)
-        residuals = np.abs(y_cal - np.asarray(self._estimator.predict(x_cal)))
+        point = np.asarray(self._estimator.predict(x_cal), dtype=np.float64)
+        # The floor turns a prediction of zero or less into a huge error.
+        errors = np.abs(y_cal - point) / np.maximum(point, 1.0)
         # Conformal level: ceil((n+1)(1-alpha)) / n, clipped to 1.
         level = min(math.ceil((n + 1) * (1.0 - self._alpha)) / n, 1.0)
-        self._q = float(np.quantile(residuals, level, method="higher"))
+        self._ratio = float(np.quantile(errors, level, method="higher"))
         return self
 
     @property
-    def q(self) -> float:
-        """Calibrated half-width."""
-        if self._q is None:
-            msg = "q accessed before calibrate"
+    def ratio(self) -> float:
+        """Half-width of the interval as a share of the predicted price."""
+        if self._ratio is None:
+            msg = "interval used before calibrate"
             raise TrainingError(msg)
-        return self._q
+        return self._ratio
 
     def predict(self, x: Any) -> IntervalPrediction:
-        """Point estimate + ±q band."""
-        if self._q is None:
-            msg = "predict called before calibrate"
-            raise TrainingError(msg)
+        """Point estimate with its interval."""
+        ratio = self.ratio
         point = np.asarray(self._estimator.predict(x), dtype=np.float64)
-        return IntervalPrediction(point, point - self._q, point + self._q)
+        return IntervalPrediction(point, point * (1 - ratio), point * (1 + ratio))

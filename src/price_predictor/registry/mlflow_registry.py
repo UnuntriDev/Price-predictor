@@ -113,8 +113,7 @@ class MLflowModelRegistry:
 
     def load_model(self, name: str, stage: ModelStage) -> Any:
         """See :meth:`ModelRegistry.load_model`."""
-        # sklearn flavor (not pyfunc) keeps ConformalModel.conformal_q
-        # alive across the round-trip.
+        # The pyfunc flavor would hide ConformalModel.half_width.
         self._configure_global_uris()
         uri = f"models:/{name}/{_STAGE_TO_MLFLOW[stage]}"
         loaded: Any = mlflow.sklearn.load_model(uri)

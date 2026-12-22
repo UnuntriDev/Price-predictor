@@ -1,7 +1,7 @@
 """Pulls the model from the registry in the background.
 
-If the loaded artefact has ``conformal_q`` the response carries an
-interval (ADR 0008).
+If the model has ``half_width`` the response carries an interval
+(ADR 0008).
 """
 
 from __future__ import annotations
@@ -116,9 +116,10 @@ class ModelBackedPredictor:
         frame = pl.DataFrame(row)
 
         point = round(float(model.predict(frame.to_pandas())[0]))
-        half = getattr(model, "conformal_q", None)
-        low = round(point - float(half)) if half is not None else None
-        high = round(point + float(half)) if half is not None else None
+        half_width = getattr(model, "half_width", None)
+        half = half_width(point) if half_width is not None else None
+        low = round(point - half) if half is not None else None
+        high = round(point + half) if half is not None else None
 
         return PredictionResult(
             predicted_price=point,
