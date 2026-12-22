@@ -1,6 +1,7 @@
 # 7. District normalization: canonical dictionary + target-encoding fallback
 
-- Status: accepted
+- Status: SUPERSEDED by [ADR 0014](0014-kaggle-dataset-primary-source.md),
+  the Kaggle dataset has no district column
 - Date: 2026-05-19
 
 ## Context

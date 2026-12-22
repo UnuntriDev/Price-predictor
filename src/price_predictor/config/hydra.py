@@ -2,33 +2,28 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from pathlib import Path
 
 from hydra import compose, initialize_config_dir
 from hydra.core.global_hydra import GlobalHydra
+from hydra.errors import HydraException
 from omegaconf import DictConfig
 
-_ENV_OVERRIDE = "PP_CONFIGS_DIR"
+from price_predictor.domain import TrainingError
+
+_CONFIGS_DIR = Path(__file__).resolve().parents[3] / "configs"
 
 
-def configs_dir() -> Path:
-    """``configs/`` root: ``PP_CONFIGS_DIR`` env var, else repo-relative."""
-    override = os.environ.get(_ENV_OVERRIDE)
-    if override:
-        return Path(override).resolve()
-    return Path(__file__).resolve().parents[3] / "configs"
-
-
-def compose_config(
-    overrides: Sequence[str] | None = None,
-    *,
-    config_name: str = "config",
-) -> DictConfig:
+def compose_config(overrides: Sequence[str] | None = None) -> DictConfig:
     """Compose with dotlist overrides like ``model=lightgbm``."""
     GlobalHydra.instance().clear()
-    with initialize_config_dir(version_base=None, config_dir=str(configs_dir())):
-        cfg = compose(config_name=config_name, overrides=list(overrides or []))
+    try:
+        with initialize_config_dir(version_base=None, config_dir=str(_CONFIGS_DIR)):
+            cfg = compose(config_name="config", overrides=list(overrides or []))
+    except HydraException as exc:
+        reason = str(exc).split("\nConfig search path")[0]
+        msg = f"invalid config override: {reason}"
+        raise TrainingError(msg) from exc
     assert isinstance(cfg, DictConfig)
     return cfg

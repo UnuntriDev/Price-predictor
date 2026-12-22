@@ -1,4 +1,4 @@
-"""Composition root for prod. Everything else depends on ports.
+"""Wires the production API.
 
 uvicorn entry: ``uvicorn --factory price_predictor.serving.asgi:get_app``.
 """

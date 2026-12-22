@@ -13,7 +13,6 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from price_predictor import __version__
 from price_predictor.config import get_logger
 from price_predictor.domain import (
-    DomainValidationError,
     PredictionRequest,
     PredictionResult,
     PricePredictorError,
@@ -28,8 +27,6 @@ from price_predictor.serving.schemas import HealthResponse
 
 _log = get_logger(__name__)
 
-_HTTP_NOT_IMPLEMENTED = 501
-_HTTP_UNPROCESSABLE = 422
 _HTTP_SERVICE_UNAVAILABLE = 503
 _HTTP_INTERNAL = 500
 
@@ -84,14 +81,6 @@ def _json_error(status_code: int, detail: str) -> JSONResponse:
 
 def _register_error_handlers(app: FastAPI) -> None:
     """Domain exceptions → HTTP status codes."""
-
-    @app.exception_handler(NotImplementedError)
-    async def _not_implemented(_request: Request, exc: NotImplementedError) -> JSONResponse:
-        return _json_error(_HTTP_NOT_IMPLEMENTED, str(exc) or "Not implemented")
-
-    @app.exception_handler(DomainValidationError)
-    async def _validation(_request: Request, exc: DomainValidationError) -> JSONResponse:
-        return _json_error(_HTTP_UNPROCESSABLE, str(exc))
 
     @app.exception_handler(ServingError)
     async def _serving(_request: Request, exc: ServingError) -> JSONResponse:

@@ -1,4 +1,4 @@
-"""Streamlit UI layer (skeleton)."""
+"""Streamlit UI."""
 
 from __future__ import annotations
 

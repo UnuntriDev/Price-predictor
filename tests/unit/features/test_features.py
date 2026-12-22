@@ -9,17 +9,13 @@ import pytest
 
 from price_predictor.data import load_listings
 from price_predictor.domain import FeatureError
-from price_predictor.features import FEATURE_COLUMNS, FeatureTransformer, PriceFeaturePipeline
+from price_predictor.features import FEATURE_COLUMNS, PriceFeaturePipeline
 
 _FIXTURES = Path(__file__).parent.parent / "data" / "kaggle" / "fixtures"
 
 
 def _frame() -> pl.DataFrame:
     return load_listings(_FIXTURES).collect()
-
-
-def test_satisfies_port() -> None:
-    assert isinstance(PriceFeaturePipeline(), FeatureTransformer)
 
 
 def test_transform_before_fit_raises() -> None:

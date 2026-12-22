@@ -3,7 +3,8 @@
 End-to-end run: load the Kaggle sale snapshots (ADR 0014), run the
 orchestrated training pipeline (validate -> features -> fit -> conformal
 -> evaluate -> log+register), and print the promotion recommendation.
-Hydra selects the estimator/params; settings supply paths + MLflow.
+Hydra selects the estimator, e.g. ``python scripts/train.py model=lightgbm``;
+settings supply paths + MLflow.
 """
 
 from __future__ import annotations
@@ -22,12 +23,12 @@ def main() -> int:
     """Run the end-to-end training pipeline."""
     settings = get_settings()
     configure_logging(settings.logging)
-    cfg = compose_config()
 
     raw_dir = Path(settings.data_dir) / "raw"
     registry = MLflowModelRegistry(settings.mlflow)
 
     try:
+        cfg = compose_config(sys.argv[1:])
         frame = load_listings(raw_dir).collect()
         if frame.is_empty():
             sys.stdout.write(f"[train] no listings under {raw_dir}; run `make data` first\n")

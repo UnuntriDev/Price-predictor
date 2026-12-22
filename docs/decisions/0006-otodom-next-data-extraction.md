@@ -1,6 +1,6 @@
 # 6. Extract Otodom data from __NEXT_DATA__, not the DOM
 
-- Status: accepted
+- Status: SUPERSEDED by [ADR 0014](0014-kaggle-dataset-primary-source.md)
 - Date: 2026-05-19
 
 ## Context

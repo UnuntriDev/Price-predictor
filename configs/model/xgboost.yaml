@@ -1,5 +1,4 @@
 name: xgboost
-estimator: xgboost.XGBRegressor
 params:
   n_estimators: 600
   max_depth: 6

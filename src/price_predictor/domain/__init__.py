@@ -16,10 +16,7 @@ from price_predictor.domain.enums import (
     PropertyType,
 )
 from price_predictor.domain.exceptions import (
-    ConfigurationError,
-    DataDownloadError,
     DataError,
-    DomainValidationError,
     FeatureError,
     ModelNotFoundError,
     ModelNotLoadedError,
@@ -27,12 +24,9 @@ from price_predictor.domain.exceptions import (
     PricePredictorError,
     RegistryError,
     SchemaValidationError,
-    ScrapeError,
     ServingError,
-    StorageError,
     TrainingError,
 )
-from price_predictor.domain.listing import Listing
 from price_predictor.domain.model_version import ModelVersion
 from price_predictor.domain.prediction import PredictionRequest, PredictionResult
 
@@ -40,12 +34,8 @@ __all__ = [
     "BuildingMaterial",
     "CityEnum",
     "ConditionType",
-    "ConfigurationError",
-    "DataDownloadError",
     "DataError",
-    "DomainValidationError",
     "FeatureError",
-    "Listing",
     "ModelNotFoundError",
     "ModelNotLoadedError",
     "ModelStage",
@@ -58,8 +48,6 @@ __all__ = [
     "PropertyType",
     "RegistryError",
     "SchemaValidationError",
-    "ScrapeError",
     "ServingError",
-    "StorageError",
     "TrainingError",
 ]

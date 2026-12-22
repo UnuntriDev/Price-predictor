@@ -1,7 +1,7 @@
 """Pandera contract for the normalised listings frame.
 
-DataFrame counterpart of :class:`Listing` — after the loader has
-renamed, cast and stamped ``snapshot_month``. Missingness follows the
+Applies after the loader has renamed, cast and stamped
+``snapshot_month``. Missingness follows the
 dataset (ADR 0014); we validate, never drop rows.
 """
 

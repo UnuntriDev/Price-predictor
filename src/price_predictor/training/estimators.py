@@ -1,4 +1,4 @@
-"""Single construction path for the regressor — used by trainer + tuner."""
+"""Regressor factory."""
 
 from __future__ import annotations
 

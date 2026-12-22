@@ -8,8 +8,8 @@
 the public Kaggle dataset** — versioned data, validated contracts,
 training with conformal intervals and experiment tracking, a
 registry-backed inference API, a Streamlit demo, and drift monitoring.
-Built to portfolio quality: strict typing, Protocol-first interfaces,
-dependency injection, and a reproducible toolchain.
+Built to portfolio quality: strict typing, a swappable model
+registry, and a reproducible toolchain.
 
 The live demo Space pulls the production model from a public **DagsHub
 MLflow** registry at startup (ADR 0011 wired); the same artefact is
@@ -18,8 +18,7 @@ trained from the **DVC-pinned** Kaggle snapshot (`data/raw.dvc`).
 > **Status: Phase 2 — implemented.** The loop runs end to end:
 > `make data → train (+ conformal) → MLflow register → serve /predict
 > → drift gate + Evidently report`. Strict typing, tests, and CI are
-> green. Scraping is retained only as an inactive illustrative skeleton
-> (see Data Source & Ethics).
+> green.
 
 ## Data Source & Ethics
 
@@ -28,10 +27,9 @@ initially planned but proved infeasible due to aggressive anti-bot
 protection (DataDome). The project pivoted to using a public Kaggle
 dataset (Apartment Prices in Poland, krzysztofjamroz) which actually
 provides richer features (POI distances, building condition) than basic
-scraping would yield. The scraping module remains in the codebase as an
-illustrative skeleton showing the architectural pattern, but is not
-active in the data pipeline. This is a deliberate trade-off prioritizing
-reproducibility and focus on MLOps over scraping engineering.
+scraping would yield. The scraper has been removed. This is a deliberate
+trade-off prioritizing reproducibility and focus on MLOps over scraping
+engineering.
 
 Fetch the data on demand (Kaggle token required; CSVs are never
 committed, they are DVC-tracked):
@@ -53,7 +51,7 @@ flowchart LR
     end
     subgraph Learn
         VAL --> FE[features]
-        FE --> TR[training: xgb/lgbm/catboost + optuna + conformal]
+        FE --> TR[training: xgb/lgbm/catboost + conformal]
         TR --> ML[(MLflow tracking)]
         TR --> REG[registry: MLflow Model Registry]
     end
@@ -67,14 +65,14 @@ flowchart LR
         PROM --> GRAF[Grafana]
     end
 
-    CFG[[config: pydantic-settings + Hydra]] -.-> SP & FE & TR & API
+    CFG[[config: pydantic-settings + Hydra]] -.-> TR & API
     DOM[[domain: Pydantic contracts]] -.-> VAL & TR & API
 ```
 
-Layers depend on **ports** (`typing.Protocol`) and **contracts**
-(`domain` Pydantic models, `data.schemas` Pandera schema), never on each
-other's concrete adapters. `serving.asgi.get_app` is the only
-composition root. See [`docs/decisions/`](docs/decisions/) for the ADRs.
+Training and serving take the model registry as a `typing.Protocol`, so
+tests replace MLflow with a fake. `serving.asgi.get_app` wires the API.
+Inputs are checked by the `domain` Pydantic models and the
+`data.schemas` Pandera schema. See [`docs/decisions/`](docs/decisions/) for the ADRs.
 
 ## Quickstart
 
@@ -120,9 +118,9 @@ reproduces the exact Space image locally. Rationale:
 ## Layout
 
 ```
-src/price_predictor/   domain · config · scraping · data · features
-                       training · registry · serving · monitoring · ui
-configs/               Hydra groups (paths/data/model/training)
+src/price_predictor/   domain · config · data · features · training
+                       pipeline · registry · serving · monitoring · ui
+configs/               model parameters (xgboost, lightgbm, catboost)
 docker/                multi-stage Dockerfiles, supervisord, prometheus
 docs/decisions/        ADRs
 tests/unit + tests/integration   mirror src/
@@ -134,8 +132,8 @@ Target `price_pln`. Numeric: `square_meters`, `rooms`, `floor`,
 `floor_count`, `build_year`, `centre_distance_km`, `poi_count` + 7 POI
 distances. Categorical: `city`, `property_type`, `ownership`,
 `building_material`, `condition`. Boolean: `has_*`. Bounds live in
-`domain.constants`, shared by the Pydantic `Listing` and the Pandera
-`RawListingSchema` so they cannot drift (ADR 0014).
+`domain.constants`, shared by the API request model and the Pandera
+`RawListingSchema` (ADR 0014).
 
 ## Results (model card)
 
@@ -164,7 +162,7 @@ calibration fold (ADR 0008). Reproduce with `make data && make train`.
 
 ## Phase 2 — implemented
 
-Design decisions are recorded in [ADRs 0006–0014](docs/decisions/).
+Design decisions are recorded in [ADRs](docs/decisions/).
 Run the loop:
 
 ```bash
@@ -181,16 +179,14 @@ make drift             # KS+PSI gate + Evidently HTML report
 - **Features** — median/sentinel imputation + feature selection;
   target and ids are never emitted as features.
 - **Training** — `run_training` orchestrates validate→split→features→
-  fit→**conformal**→evaluate→MLflow `log_and_register`; Optuna tuner.
+  fit→**conformal**→evaluate→MLflow `log_and_register`. Pick another model with
+  `uv run python scripts/train.py model=lightgbm`.
 - **Registry** — manual promotion gate with an automated
   `recommend_promotion` (promote/hold + metric delta).
 - **Serving** — real `/predict` returns price + conformal interval;
   the artifact is loaded from the registry at startup.
 - **Monitoring** — KS+PSI drift gate (deterministic) plus the Evidently
   HTML report job (ADR 0012).
-- **Scraping** — inactive illustrative skeleton only (ADR 0013/0014;
-  Otodom DataDome anti-bot).
-
 - **Deploy** — the HF Space is model-free and pulls the production
   model from a remote MLflow registry at startup via a tolerant
   warmup (ADR 0011). `PP_MLFLOW__TRACKING_URI` (+ optional

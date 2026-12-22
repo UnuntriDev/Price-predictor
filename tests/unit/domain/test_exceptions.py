@@ -9,14 +9,14 @@ from price_predictor.domain import (
     ModelNotFoundError,
     PricePredictorError,
     RegistryError,
-    ScrapeError,
+    SchemaValidationError,
 )
 
 
 @pytest.mark.parametrize(
     ("specific", "broader"),
     [
-        (ScrapeError, DataError),
+        (SchemaValidationError, DataError),
         (DataError, PricePredictorError),
         (ModelNotFoundError, RegistryError),
         (RegistryError, PricePredictorError),

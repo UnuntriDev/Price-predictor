@@ -7,36 +7,12 @@ class PricePredictorError(Exception):
     """Base class for every error raised by PricePredictor code."""
 
 
-class ConfigurationError(PricePredictorError):
-    """Settings are missing, malformed, or mutually inconsistent."""
-
-
-class DomainValidationError(PricePredictorError):
-    """A value violates a domain invariant.
-
-    Adapters wrap Pydantic ``ValidationError`` into this so the rest of
-    the codebase doesn't import pydantic just to catch it.
-    """
-
-
 class DataError(PricePredictorError):
-    """Base for the data acquisition and preparation layer."""
-
-
-class ScrapeError(DataError):
-    """A listing page could not be fetched or parsed."""
+    """Listings could not be loaded or validated."""
 
 
 class SchemaValidationError(DataError):
     """A dataframe failed its Pandera schema contract."""
-
-
-class StorageError(DataError):
-    """A read/write against DuckDB or Postgres failed."""
-
-
-class DataDownloadError(DataError):
-    """The Kaggle dataset could not be downloaded (creds/CLI/network)."""
 
 
 class FeatureError(PricePredictorError):
@@ -44,7 +20,7 @@ class FeatureError(PricePredictorError):
 
 
 class TrainingError(PricePredictorError):
-    """Model training or hyper-parameter search failed."""
+    """Model training failed."""
 
 
 class RegistryError(PricePredictorError):

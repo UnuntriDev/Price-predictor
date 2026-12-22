@@ -43,11 +43,6 @@ class PriceFeaturePipeline:
         self._target_col = target_col
         self._medians: dict[str, float] = {}
 
-    @property
-    def is_fitted(self) -> bool:
-        """True once :meth:`fit` has run."""
-        return bool(self._medians)
-
     def fit(self, frame: pl.DataFrame) -> Self:
         """Learn per-column medians."""
         if self._target_col not in frame.columns:

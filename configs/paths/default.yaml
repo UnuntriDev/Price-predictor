@@ -1,5 +1,0 @@
-# Relative to repo root; the DVC remote owns the actual bytes.
-raw_dir: data/raw
-interim_dir: data/interim
-processed_dir: data/processed
-artifacts_dir: artifacts

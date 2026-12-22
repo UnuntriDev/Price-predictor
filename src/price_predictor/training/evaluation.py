@@ -13,7 +13,7 @@ class RegressionEvaluator:
     """MAE / RMSE / MAPE / R² in one pass."""
 
     def evaluate(self, y_true: pl.Series, y_pred: pl.Series) -> RegressionReport:
-        """See :meth:`Evaluator.evaluate`."""
+        """Score predictions against the true prices."""
         # MAPE drops y==0 rows (undefined); R² → 0 when target has zero variance.
         yt = y_true.to_numpy().astype(np.float64)
         yp = y_pred.to_numpy().astype(np.float64)

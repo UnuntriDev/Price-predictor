@@ -36,8 +36,6 @@ class EvidentlyReportGenerator:
             )
             output_path.parent.mkdir(parents=True, exist_ok=True)
             snapshot.save_html(str(output_path))
-        except MonitoringError:
-            raise
         except Exception as exc:  # Evidently throws a wide net
             msg = f"Evidently report generation failed: {exc}"
             raise MonitoringError(msg) from exc

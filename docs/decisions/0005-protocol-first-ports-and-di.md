@@ -1,6 +1,6 @@
 # 5. Protocol-first ports and constructor injection
 
-- Status: accepted
+- Status: SUPERSEDED by [ADR 0015](0015-ports-only-where-swapped.md)
 - Date: 2026-05-18
 
 ## Context

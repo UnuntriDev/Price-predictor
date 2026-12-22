@@ -17,12 +17,10 @@ htmlcov/
 data/
 mlruns/
 mlflow.db
-*.duckdb
 artifacts/
 
 # Dev tooling
 tests/
-notebooks/
 docs/
 .github/
 .pre-commit-config.yaml
