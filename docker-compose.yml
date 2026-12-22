@@ -128,6 +128,9 @@ services:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
+    # Docker creates ./artifacts as root, and the image's own user could
+    # not write there.
+    user: root
     command:
       ["python", "-m", "price_predictor.monitoring.job"]
     environment:

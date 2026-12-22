@@ -147,7 +147,7 @@ minversion = "8.0"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --strict-config"
 markers = [
-    "integration: tests that exercise external systems (db, network, docker)",
+    "integration: tests that exercise external systems (MLflow)",
 ]
 
 [tool.coverage.run]

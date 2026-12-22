@@ -1,26 +1,27 @@
 # 5. Protocol-first ports and constructor injection
 
-- Status: accepted
-- Date: 2026-05-18, amended 2026-12-22
+- Status: SUPERSEDED by [ADR 0015](0015-ports-only-where-swapped.md)
+- Date: 2026-05-18
 
 ## Context
 
-Training and serving both talk to MLflow. Hard-wiring its client makes
-the code untestable without a tracking server.
+The pipeline crosses many I/O boundaries (Postgres, DuckDB, MLflow,
+Scrapy, Evidently). Hard-wiring concrete clients makes the code
+untestable and the layers circular.
 
 ## Decision
 
-- A dependency gets a `typing.Protocol` ("port") when callers need to
-  swap it, in practice for a fake in tests. That is `ModelRegistry` and
-  `PredictorService`.
-- Everything else is a plain class or function. The first version had a
-  port for every module, and nine of eleven had no consumer.
-- Collaborators are passed via constructors / factory arguments.
+- Every cross-boundary dependency is a `typing.Protocol` ("port").
+  Concrete classes ("adapters") implement it; nothing imports a
+  vendor SDK to satisfy a type.
+- Collaborators are passed via constructors / factory arguments. No
+  module-level singletons or global state. `serving.asgi.get_app` is the
+  single composition root.
 - Domain models (`pydantic`) and dataframe schemas (`pandera`) are the
   stable contracts every layer depends on.
 
 ## Consequences
 
-- Units test against fakes; no MLflow server needed.
+- Units test against fakes; no DB needed for the bulk of the suite.
 - Swapping an adapter (e.g. registry backend) is a one-file change.
-- A new port needs a second implementation or a test that uses it.
+- Slightly more boilerplate (a port + an adapter) per integration.

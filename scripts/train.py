@@ -23,12 +23,12 @@ def main() -> int:
     """Run the end-to-end training pipeline."""
     settings = get_settings()
     configure_logging(settings.logging)
-    cfg = compose_config(sys.argv[1:])
 
     raw_dir = Path(settings.data_dir) / "raw"
     registry = MLflowModelRegistry(settings.mlflow)
 
     try:
+        cfg = compose_config(sys.argv[1:])
         frame = load_listings(raw_dir).collect()
         if frame.is_empty():
             sys.stdout.write(f"[train] no listings under {raw_dir}; run `make data` first\n")

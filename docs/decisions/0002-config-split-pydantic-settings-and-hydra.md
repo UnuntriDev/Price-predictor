@@ -12,8 +12,8 @@ one tool makes each awkward.
 
 ## Decision
 
-- **pydantic-settings** owns the runtime environment and secrets:
-  validated, typed, `PP_`-prefixed, `SecretStr` for credentials.
+- **pydantic-settings** owns the runtime environment: validated, typed,
+  `PP_`-prefixed.
 - **Hydra** owns the choice of model and its parameters: `configs/model`,
   with CLI overrides such as `model=lightgbm`.
 

@@ -13,8 +13,6 @@ from price_predictor.domain import SchemaValidationError
 class PanderaListingValidator:
     """``RawListingSchema`` enforcement; all failures funnel into one domain error."""
 
-    schema: type[RawListingSchema] = RawListingSchema
-
     def validate(self, frame: pl.DataFrame) -> pl.DataFrame:
         """Return the coerced frame or raise ``SchemaValidationError``."""
         try:
