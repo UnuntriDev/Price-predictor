@@ -14,6 +14,7 @@ from price_predictor.domain import (
     ModelVersion,
     TrainingError,
 )
+from price_predictor.features import PriceFeaturePipeline
 from price_predictor.pipeline import ConformalModel, run_training
 
 
@@ -100,6 +101,35 @@ def test_end_to_end_run() -> None:
     assert isinstance(registry.logged, ConformalModel)
     assert registry.logged.conformal_q > 0.0
     assert registry.metrics["mae"] == result.report.mae
+
+
+def test_relisted_apartment_stays_in_one_fold(monkeypatch: pytest.MonkeyPatch) -> None:
+    folds: list[set[str]] = []
+    transform = PriceFeaturePipeline.transform
+
+    def _record_ids(self: PriceFeaturePipeline, frame: pl.DataFrame) -> pl.DataFrame:
+        folds.append(set(frame["id"]))
+        return transform(self, frame)
+
+    monkeypatch.setattr(PriceFeaturePipeline, "transform", _record_ids)
+    first_month = _listings(60)
+    listings = pl.concat(
+        first_month.with_columns(pl.lit(month).alias("snapshot_month"))
+        for month in ("2024-04", "2024-05", "2024-06")
+    )
+
+    run_training(
+        listings,
+        FakeRegistry(),
+        model_name="m",
+        estimator_params={"n_estimators": 5, "max_depth": 2, "verbosity": 0},
+    )
+
+    train, calibration, test = folds
+    assert train.isdisjoint(calibration)
+    assert train.isdisjoint(test)
+    assert calibration.isdisjoint(test)
+    assert train | calibration | test == set(first_month["id"])
 
 
 def test_split_too_small_raises() -> None:
