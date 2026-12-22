@@ -1,0 +1,16 @@
+# Read by Streamlit because it sits next to the app script.
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#3B82F6"
+backgroundColor = "#0F172A"
+secondaryBackgroundColor = "#1E293B"
+textColor = "#F8FAFC"
+borderColor = "#334155"
+linkColor = "#60A5FA"
+baseRadius = "10px"
+buttonRadius = "10px"
+showWidgetBorder = true
+metricValueFontSize = "24px"
