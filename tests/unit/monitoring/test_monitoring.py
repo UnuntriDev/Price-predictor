@@ -34,6 +34,15 @@ def test_numeric_and_categorical_drift_detected() -> None:
     assert rep.dataset_drift is True
 
 
+def test_significant_but_tiny_shift_in_a_large_sample_is_not_drift() -> None:
+    rng = np.random.default_rng(2)
+    n = 50_000
+    ref = pl.DataFrame({"area": rng.normal(50, 5, n)})
+    cur = pl.DataFrame({"area": rng.normal(50.3, 5, n)})
+    rep = StatisticalDriftDetector(p_value_threshold=0.05).detect(ref, cur)
+    assert rep.drifted_features == ()
+
+
 def test_empty_or_disjoint_frames_raise() -> None:
     det = StatisticalDriftDetector(p_value_threshold=0.05)
     with pytest.raises(MonitoringError):

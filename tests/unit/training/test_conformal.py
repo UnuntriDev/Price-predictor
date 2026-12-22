@@ -1,4 +1,4 @@
-"""Split-conformal intervals: ordering, coverage, and guards."""
+"""Split-conformal intervals: coverage across price levels, and guards."""
 
 from __future__ import annotations
 
@@ -10,24 +10,24 @@ from price_predictor.domain import TrainingError
 from price_predictor.training import ConformalRegressor
 
 
-def _split() -> tuple[np.ndarray, ...]:
+def _prices(rng: np.random.Generator, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Areas and prices whose error grows with the price, as in the real data."""
+    area = rng.uniform(25, 150, (n, 1))
+    return area, area[:, 0] * 10_000 * (1 + rng.normal(scale=0.15, size=n))
+
+
+def test_interval_covers_cheap_and_expensive_apartments_alike() -> None:
     rng = np.random.default_rng(7)
-    x = rng.normal(size=(300, 1))
-    y = 2.0 * x[:, 0] + rng.normal(scale=0.3, size=300)
-    return x[:150], y[:150], x[150:225], y[150:225], x[225:], y[225:]
+    est = LinearRegression().fit(*_prices(rng, 2000))
+    conf = ConformalRegressor(est, alpha=0.1).calibrate(*_prices(rng, 2000))
 
-
-def test_ordering_and_marginal_coverage() -> None:
-    x_tr, y_tr, x_cal, y_cal, x_te, y_te = _split()
-    est = LinearRegression().fit(x_tr, y_tr)
-    conf = ConformalRegressor(est, alpha=0.1).calibrate(x_cal, y_cal)
-
-    out = conf.predict(x_te)
-    assert np.all(out.lower <= out.point)
-    assert np.all(out.point <= out.upper)
-
-    covered = np.mean((y_te >= out.lower) & (y_te <= out.upper))
-    assert covered >= 0.85  # target 0.90, tolerance for finite sample
+    x, y = _prices(rng, 4000)
+    out = conf.predict(x)
+    covered = (y >= out.lower) & (y <= out.upper)
+    cheap = out.point < np.quantile(out.point, 0.2)
+    expensive = out.point > np.quantile(out.point, 0.8)
+    assert covered[cheap].mean() == pytest.approx(0.9, abs=0.04)
+    assert covered[expensive].mean() == pytest.approx(0.9, abs=0.04)
 
 
 def test_predict_before_calibrate_raises() -> None:

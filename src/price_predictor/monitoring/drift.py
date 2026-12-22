@@ -1,7 +1,7 @@
-"""KS + PSI drift gate (ADR 0012).
+"""KS + PSI drift check (ADR 0012).
 
-KS on numeric columns, PSI on categorical, two-sample reference vs
-current. Deterministic. Evidently is kept for HTML reports only.
+KS on numeric columns, PSI on categorical, reference vs current. It only
+reports. Evidently renders the HTML version.
 """
 
 from __future__ import annotations
@@ -34,15 +34,22 @@ def _psi(reference: pl.Series, current: pl.Series) -> float:
 
 
 class StatisticalDriftDetector:
-    """Per-feature drift, then a dataset-level verdict (PSI 0.2 = moderate)."""
+    """Per-feature drift, then a dataset-level verdict.
+
+    A numeric column drifts when the difference is both significant and
+    large enough to matter. In a large sample almost any difference is
+    significant, so the p-value alone would flag nearly every column.
+    """
 
     def __init__(
         self,
         p_value_threshold: float,
+        ks_threshold: float = 0.1,
         psi_threshold: float = 0.2,
         dataset_drift_share: float = 0.5,
     ) -> None:
         self._p = p_value_threshold
+        self._ks_threshold = ks_threshold
         self._psi_threshold = psi_threshold
         self._dataset_share = dataset_drift_share
 
@@ -60,7 +67,7 @@ class StatisticalDriftDetector:
                     reference[col].drop_nulls().to_numpy(),
                     current[col].drop_nulls().to_numpy(),
                 )
-                if float(stat.pvalue) < self._p:
+                if stat.pvalue < self._p and stat.statistic >= self._ks_threshold:
                     drifted.append(col)
             elif _psi(reference[col], current[col]) > self._psi_threshold:
                 drifted.append(col)

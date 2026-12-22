@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import polars as pl
+import pytest
 
 from price_predictor.pipeline import ConformalModel
 from price_predictor.pipeline.artifact import REQUEST_COLUMNS
@@ -29,15 +30,26 @@ def _raw(rows: int) -> pd.DataFrame:
     return pd.DataFrame(data)
 
 
-def test_predict_and_attribute() -> None:
-    model = ConformalModel(_FeatureStub(), _EstimatorStub(), conformal_q=12_345.0)
-    out = model.predict(_raw(4))
-    assert list(out) == [0.0, 1.0, 2.0, 3.0]
-    assert model.conformal_q == 12_345.0
+def test_half_width_grows_with_the_price() -> None:
+    model = ConformalModel(_FeatureStub(), _EstimatorStub(), interval_ratio=0.25)
+    assert list(model.predict(_raw(4))) == [0.0, 1.0, 2.0, 3.0]
+    assert model.half_width(400_000) == pytest.approx(100_000)
+    assert model.half_width(2_000_000) == pytest.approx(500_000)
+
+
+def test_models_registered_before_the_ratio_keep_their_fixed_width() -> None:
+    # Unpickling restores the attributes the old class had: rolling back to
+    # v3 must still give the interval it was calibrated with.
+    old = ConformalModel.__new__(ConformalModel)
+    old.__dict__.update(
+        _feature_pipeline=_FeatureStub(), _estimator=_EstimatorStub(), conformal_q=205_008.0
+    )
+    assert old.half_width(400_000) == 205_008.0
+    assert old.half_width(2_000_000) == 205_008.0
 
 
 def test_only_request_columns_are_used() -> None:
-    model = ConformalModel(_FeatureStub(), _EstimatorStub(), conformal_q=1.0)
+    model = ConformalModel(_FeatureStub(), _EstimatorStub(), interval_ratio=0.1)
     # 'extra' present in raw must not break the request-column selection.
     assert len(model.predict(_raw(2))) == 2
     assert set(REQUEST_COLUMNS).isdisjoint({"extra"})

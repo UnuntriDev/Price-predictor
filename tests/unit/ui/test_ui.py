@@ -9,6 +9,7 @@ from price_predictor.ui.streamlit_app import (
     _CITY_CENTRES,
     _DISTRICT_CENTRE,
     _DISTRICT_OTHER,
+    _margin_percent,
     _model_badge,
     _resolve_from_choice,
     _resolve_location,
@@ -90,6 +91,10 @@ def test_resolve_from_choice_other_without_hint_uses_centre_silently() -> None:
     # No hint => no warning => matched stays True (= "user accepts centre").
     assert location.matched is True
     assert (location.latitude, location.longitude) == _CITY_CENTRES["gdansk"]
+
+
+def test_margin_is_right_when_the_low_end_is_cut_at_zero() -> None:
+    assert _margin_percent(price=150_000, high=355_000) == 137
 
 
 def test_model_badge_none_when_health_missing() -> None:

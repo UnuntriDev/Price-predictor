@@ -47,6 +47,7 @@ def main() -> int:
     sys.stdout.write(
         f"[train] {result.model_version.name} v{result.model_version.version} | "
         f"MAE={result.report.mae:.0f} R2={result.report.r2:.3f} | "
+        f"interval +-{result.interval_ratio:.1%} covers {result.interval_coverage:.1%} | "
         f"{result.recommendation.reason}\n"
         f"[train] to serve it: make promote VERSION={result.model_version.version}\n"
     )

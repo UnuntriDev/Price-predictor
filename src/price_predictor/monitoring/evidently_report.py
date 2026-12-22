@@ -1,7 +1,7 @@
 """Evidently HTML drift report (ADR 0012).
 
-Programmatic gate lives in :mod:`drift`. Evidently's API churn is
-quarantined to this one file.
+The check itself is in :mod:`drift`. Only this file uses Evidently, whose
+API changes often.
 """
 
 from __future__ import annotations

@@ -10,9 +10,9 @@ quantile regression, NGBoost and conformal prediction.
 
 ## Decision
 
-Use split conformal prediction. After training, take the absolute errors
-on a separate calibration set. Their 90% quantile is the half-width of
-every interval.
+Use split conformal prediction. After training, take the errors on a
+separate calibration set as a share of the predicted price. Their 90%
+quantile is the half-width of every interval, in percent.
 
 ## Consequences
 
@@ -20,6 +20,9 @@ every interval.
 - 90% coverage holds on average, for new listings that resemble the
   calibration data. It does not hold for each price range, and it weakens
   as prices drift.
-- The width is the same for every apartment. On the test set the interval
-  covers 59% of the 10% of apartments with the highest predicted price.
-  Calibrating on relative errors would be the next step.
+- The first version used errors in PLN, so every apartment got the same
+  ±205,008 PLN. That covered almost all cheap apartments and 59% of the
+  most expensive tenth. With percentages every tenth is between 84% and
+  93%, and the average interval is 10% narrower.
+- Models registered before this change (v1 to v3) keep their fixed width,
+  so rolling back to them still works.

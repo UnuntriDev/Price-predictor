@@ -25,6 +25,10 @@ BUILD_YEAR_MIN: Final = 1850
 FLOOR_MIN: Final = 0
 FLOOR_MAX: Final = 100
 
+# Far above anything in the data (17 km, 5 km and 212 points).
+DISTANCE_KM_MAX: Final = 100.0
+POI_COUNT_MAX: Final = 1_000
+
 # Bounding box of Poland (degrees).
 LATITUDE_MIN: Final = 49.0
 LATITUDE_MAX: Final = 55.0

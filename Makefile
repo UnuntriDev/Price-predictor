@@ -57,7 +57,7 @@ train: ## Train+register a model from the Kaggle data (run `make data` first)
 promote: ## Serve a registered model version, e.g. `make promote VERSION=3`
 	uv run python scripts/promote.py $(VERSION)
 
-drift: ## Drift gate + Evidently HTML report from the Kaggle data
+drift: ## Compare the latest month with earlier ones, write an HTML report
 	uv run python -m price_predictor.monitoring.job
 
 data-push: ## Push DVC-tracked data/models to the MinIO remote

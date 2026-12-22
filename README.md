@@ -31,9 +31,9 @@ seen.
 
 ### Limits
 
-- **The interval has a fixed width** of ±205,008 PLN. It covers 90.0% of
-  test prices overall, but only 59% for the 10% of apartments with the
-  highest predicted price, and it is too wide for cheap ones.
+- **The interval is wide:** ±23.6% of the estimated price. It covers 89.7%
+  of test prices. Split into ten groups by estimated price, coverage goes
+  from 93% in the middle to 84% for the most expensive tenth.
 - **The data ends in June 2024.** Trained on data up to February 2024
   and tested on May and June, the MAE rises to 101,063 PLN and the
   estimates are 71,000 PLN too low on average.
@@ -66,7 +66,8 @@ flowchart LR
 
 `make drift` compares the latest month with the earlier ones and writes
 an Evidently report. It only reports: nothing runs it on a schedule, and
-the demo does not store requests to compare against.
+the demo does not store requests to compare against. For June 2024 it
+finds no drift in any of the 25 columns.
 
 ## Run it locally
 

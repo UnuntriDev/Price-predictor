@@ -17,7 +17,7 @@ from price_predictor.domain.enums import (
 )
 from price_predictor.domain.validation import NonEmptyStr, validate_build_year_not_future
 
-_OptDist = Annotated[float | None, Field(default=None, ge=0.0)]
+_OptDist = Annotated[float | None, Field(default=None, ge=0.0, le=constants.DISTANCE_KM_MAX)]
 
 
 class PredictionRequest(BaseModel):
@@ -39,8 +39,8 @@ class PredictionRequest(BaseModel):
     build_year: Annotated[int | None, Field(default=None, ge=constants.BUILD_YEAR_MIN)]
     latitude: Annotated[float, Field(ge=constants.LATITUDE_MIN, le=constants.LATITUDE_MAX)]
     longitude: Annotated[float, Field(ge=constants.LONGITUDE_MIN, le=constants.LONGITUDE_MAX)]
-    centre_distance_km: Annotated[float, Field(ge=0.0)]
-    poi_count: Annotated[int, Field(ge=0)]
+    centre_distance_km: Annotated[float, Field(ge=0.0, le=constants.DISTANCE_KM_MAX)]
+    poi_count: Annotated[int, Field(ge=0, le=constants.POI_COUNT_MAX)]
     school_distance_km: _OptDist
     clinic_distance_km: _OptDist
     post_office_distance_km: _OptDist

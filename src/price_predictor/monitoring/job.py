@@ -1,7 +1,8 @@
-"""Drift CLI: KS+PSI gate + Evidently HTML.
+"""Drift CLI: compares the latest month with the earlier ones.
 
-Monthly panel data: reference is everything earlier, current is the
-latest snapshot. Falls back to a 50/50 split when there's only one.
+Checks the model's features and the price, prints the result and writes
+an Evidently HTML report. With a single month it splits the rows in half.
+Drift does not change the exit code.
 """
 
 from __future__ import annotations
@@ -11,13 +12,14 @@ from pathlib import Path
 
 import polars as pl
 
-from price_predictor.config import configure_logging, get_logger, get_settings
+from price_predictor.config import configure_logging, get_settings
 from price_predictor.data import load_listings
 from price_predictor.domain import PricePredictorError
+from price_predictor.features import FEATURE_COLUMNS
 from price_predictor.monitoring.drift import StatisticalDriftDetector
 from price_predictor.monitoring.evidently_report import EvidentlyReportGenerator
 
-_log = get_logger(__name__)
+_COLUMNS = [*FEATURE_COLUMNS, "price_pln"]
 
 
 def _split(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -33,7 +35,7 @@ def _split(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def main() -> int:
-    """Run the gate; write the HTML report."""
+    """Print the drift result and write the HTML report."""
     settings = get_settings()
     configure_logging(settings.logging)
     raw_dir = Path(settings.data_dir) / "raw"
@@ -43,7 +45,7 @@ def main() -> int:
         if frame.height < 2:
             sys.stdout.write(f"[drift] need >=2 listings under {raw_dir}; run `make data`\n")
             return 2
-        reference, current = _split(frame)
+        reference, current = (part.select(_COLUMNS) for part in _split(frame))
 
         report = StatisticalDriftDetector(
             p_value_threshold=settings.monitoring.drift_p_value_threshold
@@ -56,9 +58,9 @@ def main() -> int:
         return 2
 
     sys.stdout.write(
-        f"[drift] dataset_drift={report.dataset_drift} "
-        f"share={report.share_drifted:.2f} "
-        f"features={list(report.drifted_features)} -> {out}\n"
+        f"[drift] {len(report.drifted_features)} of {len(_COLUMNS)} columns drifted: "
+        f"{', '.join(report.drifted_features) or 'none'}\n"
+        f"[drift] report: {out}\n"
     )
     return 0
 

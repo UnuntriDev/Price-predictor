@@ -43,6 +43,8 @@ class TrainingRunResult(BaseModel):
     report: RegressionReport
     model_version: ModelVersion
     recommendation: PromotionRecommendation
+    interval_ratio: float
+    interval_coverage: float
 
 
 def _split(
@@ -113,13 +115,17 @@ def run_training(
     estimator.fit(x_train, y_train)
 
     conformal = ConformalRegressor(estimator, alpha=alpha).calibrate(x_cal, y_cal)
-    report = RegressionEvaluator().evaluate(
-        pl.Series("y", y_test),
-        pl.Series("p", np.asarray(estimator.predict(x_test), dtype=np.float64)),
-    )
+    predicted = conformal.predict(x_test)
+    report = RegressionEvaluator().evaluate(pl.Series("y", y_test), pl.Series("p", predicted.point))
+    covered = (y_test >= predicted.lower) & (y_test <= predicted.upper)
+    metrics = {
+        **report.as_metrics(),
+        "interval_ratio": conformal.ratio,
+        "interval_coverage": float(covered.mean()),
+    }
 
-    artifact = ConformalModel(features, estimator, conformal.q)
-    version = registry.log_and_register(artifact, model_name, report.as_metrics())
+    artifact = ConformalModel(features, estimator, conformal.ratio)
+    version = registry.log_and_register(artifact, model_name, metrics)
 
     try:
         incumbent = registry.get_version(model_name, ModelStage.PRODUCTION)
@@ -129,7 +135,11 @@ def run_training(
     except ModelNotFoundError:
         incumbent_metrics = None
 
-    recommendation = recommend_promotion(
-        report.as_metrics(), incumbent_metrics, primary=primary_metric
+    recommendation = recommend_promotion(metrics, incumbent_metrics, primary=primary_metric)
+    return TrainingRunResult(
+        report=report,
+        model_version=version,
+        recommendation=recommendation,
+        interval_ratio=metrics["interval_ratio"],
+        interval_coverage=metrics["interval_coverage"],
     )
-    return TrainingRunResult(report=report, model_version=version, recommendation=recommendation)
