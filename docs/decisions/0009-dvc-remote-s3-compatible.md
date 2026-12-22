@@ -18,5 +18,6 @@ CSV files are too large for Git.
 
 - Git shows when the data changed.
 - The remote is on the author's machine. Others download the dataset from
-  Kaggle, and `dvc status` shows whether it is still the same version.
+  Kaggle with `make data`. That also updates `data/raw.dvc`, so
+  `git diff data/raw.dvc` shows whether it is still the same version.
 - CI does not use the data. It only checks that the remote is configured.
