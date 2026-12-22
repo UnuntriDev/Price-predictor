@@ -128,11 +128,11 @@ def test_model_badge_renders_unloaded_state() -> None:
             "status": "ok",
             "model_info": {
                 "name": "price-predictor",
-                "version": "unknown",
+                "version": "",
                 "stage": "production",
                 "loaded": False,
             },
         }
     )
     assert badge is not None
-    assert "nie załadowany" in badge
+    assert badge == "Model: `price-predictor` | stage `production` | nie załadowany"

@@ -314,10 +314,11 @@ def _model_badge(health: dict[str, Any] | None) -> str | None:
     if not info:
         return None
     name = info.get("name", "?")
-    version = info.get("version", "?")
+    # Empty until the model is loaded.
+    version = f" v{info['version']}" if info.get("version") else ""
     stage = info.get("stage", "?")
     state = "załadowany" if info.get("loaded") else "nie załadowany"
-    return f"Model: `{name}` v{version} · stage `{stage}` · {state}"
+    return f"Model: `{name}`{version} | stage `{stage}` | {state}"
 
 
 def main() -> None:
@@ -364,7 +365,11 @@ def main() -> None:
             )
             address_hint = st.text_input(
                 "Adres pomocniczy (opcjonalny)",
-                placeholder="np. ul. Długa 15, używane gdy wybrano 'Inna lokalizacja'",
+                placeholder="np. Mokotów, ul. Puławska 15",
+                help=(
+                    "Używany tylko przy opcji „Inna lokalizacja w mieście…”. "
+                    "Szukamy w nim nazwy dzielnicy z listy."
+                ),
             )
             square_meters = st.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
             rooms = st.number_input("Liczba pokoi", 1, 10, 3, step=1)
@@ -404,7 +409,8 @@ def main() -> None:
         with a5:
             has_storage = st.checkbox("Komórka", value=False)
 
-        submitted = st.form_submit_button("Oszacuj cenę", type="primary")
+        with st.container(horizontal_alignment="right"):
+            submitted = st.form_submit_button("Oszacuj cenę", type="primary")
 
     if not submitted:
         st.info(
