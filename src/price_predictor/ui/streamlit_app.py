@@ -47,17 +47,24 @@ _AMENITIES: dict[str, str] = {
     "has_storage": "Komórka lokatorska",
 }
 
+_DATA_PERIOD = "od sierpnia 2023 do czerwca 2024"
+
 # Test-set results of the registered versions, from the README. /health has
 # no metrics, so a version missing here gets a link to the registry instead.
-_EVALUATION: dict[str, dict[str, str]] = {
+# Each metric is a value and a tooltip.
+_METRICS: dict[str, dict[str, tuple[str, str]]] = {
     "4": {
-        "Algorytm": "XGBoost",
-        "Średni błąd (MAE)": "92 139 zł",
-        "RMSE": "141 526 zł",
-        "R²": "0,880",
-        "Przedział 90%": "± 23,6% ceny, w teście objął 89,7% ogłoszeń",
+        "MAE": ("92 139 zł", "Średni błąd: o tyle przeciętnie wycena mija się z ceną ofertową."),
+        "RMSE": ("141 526 zł", "Błąd, w którym duże pomyłki liczą się mocniej niż małe."),
+        "R²": ("0,880", "Jaką część różnic w cenach wyjaśnia model. Najlepszy wynik to 1."),
+        "Pokrycie przedziału": (
+            "89,7%",
+            "Tyle cen w danych testowych zmieściło się w przedziale. Dla najdroższej "
+            "dziesiątej części mieszkań było to 84%.",
+        ),
     },
 }
+_ALGORITHMS = {"4": "XGBoost"}
 _REGISTRY_URL = "https://dagshub.com/UnuntriDev/Price-predictor.mlflow"
 _REPO_URL = "https://github.com/UnuntriDev/Price-predictor"
 
@@ -123,6 +130,11 @@ def _margin_percent(price: int, high: int) -> int:
     return round((high - price) / price * 100)
 
 
+def _marker_position(price: int, low: int, high: int) -> float:
+    """Where the price falls between low and high, in percent."""
+    return (price - low) / (high - low) * 100
+
+
 def _facts(items: dict[str, str]) -> str:
     rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in items.items())
     return f'<dl class="facts">{rows}</dl>'
@@ -163,14 +175,13 @@ def _location_section() -> tuple[str, LocationResolution]:
             help="Służy do wyliczenia odległości od centrum. Sama nazwa nie wpływa na cenę.",
         )
         other = district == DISTRICT_OTHER
-        address = st.text_input(
-            "Adres (opcjonalnie)",
-            placeholder=f"np. {districts[1]}, ul. Ogrodowa 5"
-            if other
-            else "Tylko dla dzielnicy „Inna”",
-            disabled=not other,
-            help="Szukamy w nim nazwy dzielnicy z listy. Samej ulicy nie rozpoznamy.",
-        )
+        address = ""
+        if other:
+            address = st.text_input(
+                "Adres (opcjonalnie)",
+                placeholder=f"np. {districts[1]}, ul. Ogrodowa 5",
+                help="Szukamy w nim nazwy dzielnicy z listy. Samej ulicy nie rozpoznamy.",
+            )
         location = resolve_from_choice(city, district, address)
         if other and not location.matched:
             st.caption(":orange[Nie znamy tego miejsca. Do wyceny przyjmiemy centrum miasta.]")
@@ -262,32 +273,43 @@ def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
     st.session_state["pending"] = False
 
 
+def _interval_chart(price: int, low: int, high: int) -> str:
+    """A line from low to high with the prediction marked where it really falls."""
+    position = _marker_position(price, low, high)
+    return (
+        '<div class="interval">'
+        f'<p class="note">Przedział 90% (± {_margin_percent(price, high)}%)</p>'
+        f'<div class="range" role="img" aria-label="Szacunek {_fmt_price(price)} w przedziale '
+        f'od {_fmt_price(low)} do {_fmt_price(high)}">'
+        f'<span style="left: {position:.1f}%"></span></div>'
+        f'<div class="range-ends"><span>{_fmt_price(low)}</span>'
+        f"<span>{_fmt_price(high)}</span></div>"
+        '<p class="note">W danych testowych takie przedziały objęły około 90% cen ofertowych. '
+        "To wynik dla całego zbioru, a nie gwarancja dla tego mieszkania.</p></div>"
+    )
+
+
 def _show_result(outcome: dict[str, Any], payload: dict[str, Any]) -> None:
     result, square_meters = outcome["result"], outcome["payload"]["square_meters"]
-    price, low, high = (
-        result["predicted_price"],
-        result.get("interval_low"),
-        result.get("interval_high"),
-    )
-    interval = ""
-    if low is not None and high is not None:
-        interval = (
-            f'<p class="interval"><span>Przedział 90% (± {_margin_percent(price, high)}%)</span>'
-            f"<strong>od {_fmt_price(low)} do {_fmt_price(high)}</strong>"
-            "<span>W danych testowych około 90% cen mieściło się w takim przedziale.</span></p>"
+    price = result["predicted_price"]
+    low, high = result.get("interval_low"), result.get("interval_high")
+    if payload != outcome["payload"]:
+        st.caption(
+            ":orange[Formularz się zmienił. Ten wynik dotyczy wcześniej wysłanych "
+            "parametrów, podanych niżej.]"
         )
     st.html(
-        '<p class="price-label">Szacunkowa cena ofertowa</p>'
+        '<p class="note">Szacunkowa cena ofertowa</p>'
         f'<p class="price">{_fmt_price(price)}</p>'
-        f'<p class="price-per-metre">{_group(round(price / square_meters, -2))}\u00a0zł/m²</p>'
-        f"{interval}"
+        f'<p class="note">{_group(round(price / square_meters, -2))}\u00a0zł/m², '
+        f"według ogłoszeń {_DATA_PERIOD}</p>"
     )
-    if payload != outcome["payload"]:
-        st.caption(":orange[Dane w formularzu się zmieniły. Oszacuj cenę ponownie.]")
+    if low is not None and high is not None:
+        st.html(_interval_chart(price, low, high))
     st.html(_facts(outcome["summary"]))
     st.caption(
-        "To szacunek ceny z ogłoszenia, a nie ceny sprzedaży. Model zna ceny do czerwca "
-        "2024 i nie wie, w jakim stanie jest mieszkanie."
+        "To szacunek historycznej ceny z ogłoszenia, a nie aktualna wartość rynkowa ani "
+        "cena sprzedaży. Model nie zna stanu mieszkania."
     )
 
 
@@ -303,31 +325,39 @@ def _about_model() -> None:
         _fetch_health.clear()  # Check again on the next run, not in 30 seconds.
 
     with st.expander("O modelu"):
-        facts = {"Status": status}
-        if version:
-            facts["Wersja"] = f"{info['name']} v{version}"
-        facts |= _EVALUATION.get(version, {})
-        facts["Dane"] = (
-            "195 568 ogłoszeń sprzedaży (92 967 mieszkań) od sierpnia 2023 do czerwca 2024"
-        )
+        if version in _METRICS:
+            with st.container(horizontal=True):
+                for name, (value, meaning) in _METRICS[version].items():
+                    st.metric(name, value, help=meaning, width=140)
+        facts = {"Model": f"{info['name']} v{version}, {status}" if version else status}
+        if version in _ALGORITHMS:
+            facts["Algorytm"] = _ALGORITHMS[version]
+        facts["Dane"] = f"195 568 ogłoszeń sprzedaży (92 967 mieszkań) {_DATA_PERIOD}"
         facts["Miasta"] = ", ".join(CITY_NAMES.values())
         st.html(_facts(facts))
-        st.markdown(
-            "**Ograniczenia**\n"
-            "- Model uczył się na historycznych cenach **ofertowych**, a nie transakcyjnych. "
-            "Wynik nie jest gwarantowaną ani aktualną wartością nieruchomości.\n"
-            "- Z lokalizacji zna miasto i odległość od centrum, ale nie dzielnicę.\n"
-            "- Formularz nie pyta o stan i materiał budynku, więc model traktuje je jako "
-            "nieznane. Za odległości do szkoły, apteki i innych usług przyjmuje wartości "
-            "typowe dla danych.\n\n"
-            f"[Kod i opis projektu]({_REPO_URL}) oraz [rejestr modeli i metryki]({_REGISTRY_URL})"
-        )
+        with st.container(key="limits"):
+            st.markdown(
+                "**Ograniczenia**\n"
+                "- Model uczył się na historycznych cenach **ofertowych**, a nie transakcyjnych. "
+                "Wynik nie jest gwarantowaną ani aktualną wartością nieruchomości.\n"
+                "- Z lokalizacji zna miasto i odległość od centrum, ale nie dzielnicę.\n"
+                "- Formularz nie pyta o stan i materiał budynku, więc model traktuje je jako "
+                "nieznane. Za odległości do szkoły, apteki i innych usług przyjmuje wartości "
+                "typowe dla danych.\n\n"
+                f"[Kod i opis projektu]({_REPO_URL}) oraz "
+                f"[rejestr modeli i metryki]({_REGISTRY_URL})"
+            )
 
 
 def main() -> None:
     """Render the valuation page."""
-    st.set_page_config(page_title="PricePredictor", layout="wide")
-    st.html(Path(__file__).with_name("style.css"))
+    here = Path(__file__).parent
+    st.set_page_config(
+        page_title="PricePredictor: szacunkowe ceny mieszkań",
+        page_icon=here / "favicon.svg",
+        layout="wide",
+    )
+    st.html(here / "style.css")
     st.title("PricePredictor", anchor=False)
     st.html(
         '<p class="lead">Sprawdź szacunkową cenę ofertową mieszkania '
@@ -356,7 +386,9 @@ def main() -> None:
             st.rerun()
         with st.container():
             if outcome is None:
-                st.caption("Uzupełnij dane i oszacuj cenę. Wynik pojawi się w tym miejscu.")
+                st.caption(
+                    ":material/calculate: Tu pojawi się szacunkowa cena, gdy wyślesz formularz."
+                )
             elif "error" in outcome:
                 st.error(outcome["error"])
                 st.caption("Wpisane dane zostały w formularzu.")

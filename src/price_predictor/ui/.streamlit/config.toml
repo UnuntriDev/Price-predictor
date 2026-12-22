@@ -13,3 +13,4 @@ linkColor = "#60A5FA"
 baseRadius = "10px"
 buttonRadius = "10px"
 showWidgetBorder = true
+metricValueFontSize = "24px"

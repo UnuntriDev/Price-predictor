@@ -2,7 +2,9 @@
 :root {
   --surface: #1e293b;
   --border: #334155;
-  --muted: #94a3b8;
+  --text: #f8fafc;
+  /* Lighter than the usual slate 400: 14 px text on a card needs it. */
+  --muted: #cbd5e1;
   --accent: #3b82f6;
   /* White text on the accent has a contrast of 3.7, on this shade 5.2. */
   --action: #2563eb;
@@ -56,8 +58,8 @@ h1 {
 }
 
 .st-key-section-amenities label p,
-.st-key-about li,
-.st-key-about p {
+.st-key-limits li,
+.st-key-limits p {
   font-size: 14px;
 }
 
@@ -98,7 +100,7 @@ h1 {
 }
 
 .st-key-submit button:focus-visible {
-  outline: 2px solid #f8fafc;
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -126,27 +128,44 @@ h1 {
   margin: 4px 0 8px;
 }
 
-.price-label,
-.price-per-metre {
+.note {
   color: var(--muted);
+  font-size: 14px;
   margin: 0;
 }
 
-.interval {
-  border-top: 1px solid var(--border);
-  margin: 16px 0 0;
-  padding-top: 16px;
+/* Drawn like an error bar, so that it does not look like a slider. */
+.range {
+  border: solid var(--muted);
+  border-width: 0 2px;
+  height: 12px;
+  margin: 12px 0 8px;
+  position: relative;
 }
 
-.interval strong {
-  display: block;
-  font-size: 18px;
-  margin: 4px 0;
+.range::before {
+  background: var(--muted);
+  content: "";
+  height: 2px;
+  inset: 5px 0 auto;
+  position: absolute;
 }
 
-.interval span {
-  color: var(--muted);
-  font-size: 14px;
+.range span {
+  background: var(--accent);
+  border-radius: 50%;
+  height: 12px;
+  position: absolute;
+  transform: translateX(-50%);
+  width: 12px;
+}
+
+.range-ends {
+  display: flex;
+  font-weight: 600;
+  gap: 16px;
+  justify-content: space-between;
+  margin-bottom: 8px;
 }
 
 dl.facts {
@@ -169,6 +188,7 @@ dl.facts dd {
   padding: 0;
 }
 
+.interval,
 .st-key-result dl.facts {
   border-top: 1px solid var(--border);
   padding-top: 16px;
@@ -181,6 +201,7 @@ dl.facts dd {
 @media (max-width: 960px) {
   [data-testid="stHorizontalBlock"]:has(.st-key-result) {
     flex-direction: column;
+    gap: 24px;
   }
 
   [data-testid="stHorizontalBlock"]:has(.st-key-result) > [data-testid="stColumn"] {
@@ -189,5 +210,15 @@ dl.facts dd {
 
   .st-key-result {
     position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .st-key-result {
+    padding: 16px;
+  }
+
+  .price {
+    font-size: 32px;
   }
 }
