@@ -39,6 +39,8 @@ jobs:
           docker compose -f docker-compose.spaces.yml config -q
           docker run --rm --entrypoint promtool -v "$PWD/docker:/etc/prometheus:ro" \
             prom/prometheus:v3.0.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint promtool -v "$PWD/docker:/etc/prometheus:ro" \
+            prom/prometheus:v3.0.0 test rules /etc/prometheus/alerts_test.yml
 
       - name: DVC config sanity
         run: |

@@ -52,6 +52,13 @@ def test_column_empty_for_a_whole_month_loads_as_missing(tmp_path: Path) -> None
     assert june["college_distance_km"].null_count() == 40
 
 
+def test_price_written_as_nan_is_a_missing_price(tmp_path: Path) -> None:
+    # As a number NaN turned the median into NaN, and the drift job saw no change in prices.
+    _copy_with_broken_june(tmp_path, "price", "price", "nan")
+    june = load_listings(tmp_path).filter(pl.col("snapshot_month") == "2024-06")
+    assert june["price_pln"].null_count() == 40
+
+
 def test_price_with_a_decimal_point_is_still_a_whole_price(tmp_path: Path) -> None:
     # pandas writes whole numbers like this once a column has had a missing value.
     _copy_with_broken_june(tmp_path, "price", "price", "500000.0")
