@@ -100,7 +100,8 @@ class _Api:
             raise self.failure
         if self.status != 200:
             raise urllib.error.HTTPError(request.full_url, self.status, "", Message(), None)
-        return BytesIO(b'{"predicted_price": 847123, "interval_low": 1, "interval_high": 900000}')
+        answer = {"predicted_price": 847_123, "interval_low": 1, "interval_high": 900_000}
+        return BytesIO(json.dumps(answer | {"model_version": self.model["version"]}).encode())
 
 
 @pytest.fixture
@@ -231,6 +232,14 @@ def test_accuracy_is_what_the_form_gives_or_says_it_is_not(
     # Once under the price, once in the model section.
     page = _html(app) + "".join(caption.value for caption in app.caption)
     assert page.count("pełnych danych") == (2 if warned else 0)
+
+
+def test_price_of_a_new_version_does_not_get_the_figures_of_the_old_one(api: _Api) -> None:
+    api.model = {"version": "8", "loaded": True, "metrics": {"form_interval_coverage": 0.857}}
+    app = _open_form()  # /health of version 8 is cached from here on.
+    api.model = {"version": "9", "loaded": True, "metrics": {"form_interval_coverage": 0.912}}
+    app.button(key="submit").click().run()
+    assert "objęły 91,2% cen" in _html(app)
 
 
 def test_form_leaves_out_the_fields_its_accuracy_is_measured_without(api: _Api) -> None:

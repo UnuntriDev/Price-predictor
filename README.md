@@ -102,7 +102,7 @@ may gain from a version the advice holds back. The rules are in
 latest month with those of the three months before it, and writes an
 Evidently report. Nothing runs it on a schedule here, and the demo does
 not store requests to compare against. The check exits with 1 on drift
-and with 2 when it cannot run. GNU make returns 2 for both, so a
+and with 2 when it cannot run; a failed report changes neither. GNU make returns 2 for both, so a
 scheduler should call `python -m price_predictor.monitoring.job`
 directly. The thresholds and what they miss are in
 [ADR 0012](docs/decisions/0012-statistical-drift-gate-evidently-for-reports.md).
@@ -137,6 +137,17 @@ make up
 export PP_MLFLOW__TRACKING_URI=http://localhost:5000
 make train
 make promote VERSION=1
+```
+
+**Upgrading from a version before 1.1.0.** MLflow 3.19 migrates an older
+registry the first time it opens it, and older MLflow versions cannot read
+it afterwards. Before the first `make train` or `make up`, copy
+`mlflow.db`. For the Docker stack, dump its database while the old one is
+still running, and do not stop it with the old `make down`, which deletes
+the volumes:
+
+```bash
+docker compose exec -T postgres pg_dump -U price_predictor price_predictor > mlflow-backup.sql
 ```
 
 **Checks.** `make check` runs Ruff, mypy in strict mode, the tests

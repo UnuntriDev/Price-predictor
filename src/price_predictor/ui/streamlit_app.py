@@ -104,6 +104,14 @@ def _model_info() -> dict[str, Any]:
     return (_fetch_health() or {}).get("model_info") or {}
 
 
+def _model_info_of(version: str) -> dict[str, Any]:
+    """Details of the version that gave a price; empty if /health names another one."""
+    if _model_info().get("version") != version:
+        _fetch_health.clear()  # Cached before the API restarted with this version.
+    info = _model_info()
+    return info if info.get("version") == version else {}
+
+
 def _error_message(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code == 503:
@@ -350,7 +358,7 @@ def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
                 answer=ThreadPoolExecutor(max_workers=1).submit(_call_predict, payload),
             )
         result = request["answer"].result()
-        info = _model_info()
+        info = _model_info_of(result["model_version"])
         outcome = {
             "payload": request["payload"],
             "summary": request["summary"],

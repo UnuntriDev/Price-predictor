@@ -28,10 +28,13 @@ that reads those results breaks on upgrades.
   is worked out over the whole history.
 - The command exits with 1 on drift and with 2 when it cannot run, for
   example when a monthly file cannot be opened, cannot be read as
-  listings or has no rows.
+  listings or has no rows. Any crash is 2 as well, because Python's own
+  code for one is 1.
 - Evidently only renders the HTML report. It is the dependency group
   `drift`, which `uv sync` installs on the host. The images do not have
-  it, so `make drift` is the way to run the check.
+  it, so `make drift` is the way to get the report. The result is printed
+  before the report is written, and a report that fails does not change
+  the exit code.
 - A column that is empty in one of the two periods is reported as drifted,
   unless it is almost empty in the other one too. It is left out of the
   HTML report, because Evidently refuses a column without values.

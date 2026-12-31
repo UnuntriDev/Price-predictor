@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -129,6 +130,26 @@ def test_unreadable_file_exits_with_2_not_the_code_for_drift(
     assert "[drift] failed:" in capsys.readouterr().out
 
 
+def test_crash_exits_with_2_not_the_code_for_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Python ends an uncaught exception with 1, which a scheduler reads as drift.
+    monkeypatch.setenv("PP_API__LOAD_TIMEOUT_SECONDS", "abc")
+    assert job.main() == 2
+
+
+def test_drift_is_reported_even_if_the_html_report_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PP_ARTIFACTS_DIR", str(tmp_path))
+    monkeypatch.setattr(job, "load_listings", lambda _raw_dir: _months(1.0, 1.08))
+    monkeypatch.setattr(job, "configure_logging", lambda _settings: None)
+    # As in the images, which do not have Evidently.
+    monkeypatch.setitem(sys.modules, "price_predictor.monitoring.evidently_report", None)
+    assert job.main() == 1
+    printed = capsys.readouterr().out
+    assert "price_pln" in printed
+    assert "no HTML report" in printed
+
+
 def test_one_month_of_data_is_an_error_not_a_made_up_comparison() -> None:
     with pytest.raises(MonitoringError, match="two months"):
         job._split(make_listings(100))
@@ -156,7 +177,9 @@ def test_exit_code_tells_a_scheduler_about_drift(
     # It would point the log handler at this test's captured stderr for good.
     monkeypatch.setattr(job, "configure_logging", lambda _settings: None)
     # The HTML report has its own test; here it would only add seconds.
-    monkeypatch.setattr(job, "write_drift_report", lambda *_: None)
+    monkeypatch.setattr(
+        "price_predictor.monitoring.evidently_report.write_drift_report", lambda *_: None
+    )
 
     assert job.main() == exit_code
     printed = capsys.readouterr().out

@@ -52,6 +52,18 @@ def test_column_empty_for_a_whole_month_loads_as_missing(tmp_path: Path) -> None
     assert june["college_distance_km"].null_count() == 40
 
 
+def test_price_with_a_decimal_point_is_still_a_whole_price(tmp_path: Path) -> None:
+    # pandas writes whole numbers like this once a column has had a missing value.
+    _copy_with_broken_june(tmp_path, "price", "price", "500000.0")
+    june = (
+        PanderaListingValidator()
+        .validate(load_listings(tmp_path))
+        .filter(pl.col("snapshot_month") == "2024-06")
+    )
+    assert june["price_pln"].to_list() == [500_000] * 40
+    assert june["price_pln"].dtype == pl.Int64
+
+
 @pytest.mark.parametrize(
     ("column", "header", "value"),
     [

@@ -64,9 +64,10 @@ _TEXT_COLUMNS = (
     *_BOOL_COLUMNS,
 )
 # Given, not inferred: a column that is empty for a whole month would be read as text.
+# Whole numbers too are read as floats, since a file may say 500000.0; validation casts them.
 _CSV_TYPES = {
     source: pl.String if name in _TEXT_COLUMNS else pl.Float64 for source, name in _RENAME.items()
-} | {"price": pl.Int64}
+}
 
 
 def _yes_no_to_bool(column: str) -> pl.Expr:

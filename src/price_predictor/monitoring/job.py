@@ -2,12 +2,13 @@
 
 Checks the model's features and the price, prints the result and writes
 an Evidently HTML report. Exits with 1 when something drifted, so that a
-scheduler can alert on it.
+scheduler can alert on it, and with 2 when the check could not run.
 """
 
 from __future__ import annotations
 
 import sys
+import traceback
 from pathlib import Path
 
 import polars as pl
@@ -17,7 +18,6 @@ from price_predictor.data import load_listings
 from price_predictor.domain import MonitoringError, PricePredictorError
 from price_predictor.features import FEATURE_COLUMNS
 from price_predictor.monitoring.drift import drifted_columns
-from price_predictor.monitoring.evidently_report import write_drift_report
 
 _COLUMNS = [*FEATURE_COLUMNS, "price_pln"]
 # A rise in prices shifts the whole distribution by a little, which the KS
@@ -60,25 +60,17 @@ def _price_change(reference: pl.DataFrame, current: pl.DataFrame) -> float:
     return result
 
 
-def main() -> int:
+def _check() -> int:
     """Print the drift result and write the HTML report."""
     settings = get_settings()
     configure_logging(settings.logging)
-    raw_dir = Path(settings.data_dir) / "raw"
 
-    try:
-        reference, current = _split(load_listings(raw_dir))
-        checked = reference.select(_COLUMNS), current.select(_COLUMNS)
-        drifted = list(drifted_columns(*checked))
-        price_shift = _price_change(reference, current)
-        if abs(price_shift) >= _PRICE_SHIFT_THRESHOLD and "price_pln" not in drifted:
-            drifted.append("price_pln")
-
-        out = Path(settings.artifacts_dir) / "drift_report.html"
-        write_drift_report(*checked, out)
-    except PricePredictorError as exc:
-        sys.stdout.write(f"[drift] failed: {exc}\n")
-        return 2
+    reference, current = _split(load_listings(Path(settings.data_dir) / "raw"))
+    checked = reference.select(_COLUMNS), current.select(_COLUMNS)
+    drifted = list(drifted_columns(*checked))
+    price_shift = _price_change(reference, current)
+    if abs(price_shift) >= _PRICE_SHIFT_THRESHOLD and "price_pln" not in drifted:
+        drifted.append("price_pln")
 
     # Both frames are sorted by month.
     months = reference["snapshot_month"]
@@ -88,9 +80,29 @@ def main() -> int:
         f"[drift] median price per m2 {price_shift:+.1%} (average of the change in each city)\n"
         f"[drift] {len(drifted)} of {len(_COLUMNS)} columns drifted: "
         f"{', '.join(drifted) or 'none'}\n"
-        f"[drift] report: {out}\n"
     )
+
+    out = Path(settings.artifacts_dir) / "drift_report.html"
+    try:
+        # Imported here: the check itself works without Evidently.
+        from price_predictor.monitoring.evidently_report import write_drift_report
+
+        write_drift_report(*checked, out)
+        sys.stdout.write(f"[drift] report: {out}\n")
+    except Exception as exc:  # The result above stands without the report.
+        sys.stdout.write(f"[drift] no HTML report: {exc}\n")
     return 1 if drifted else 0
+
+
+def main() -> int:
+    """Run the check; 2 if it fails, because Python's own code for a crash is 1."""
+    try:
+        return _check()
+    except PricePredictorError as exc:
+        sys.stdout.write(f"[drift] failed: {exc}\n")
+    except Exception:
+        traceback.print_exc()
+    return 2
 
 
 if __name__ == "__main__":
