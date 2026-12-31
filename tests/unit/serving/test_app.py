@@ -39,6 +39,12 @@ _PAYLOAD = {
 
 
 class _OkPredictor:
+    def warmup(self) -> None:
+        pass
+
+    def describe_model(self) -> ModelInfo:
+        return ModelInfo(name="price-predictor", version="3", stage="production", loaded=True)
+
     def predict(self, request: PredictionRequest) -> PredictionResult:
         assert isinstance(request, PredictionRequest)
         return PredictionResult(
@@ -49,42 +55,9 @@ class _OkPredictor:
         )
 
 
-class _UnavailablePredictor:
+class _UnavailablePredictor(_OkPredictor):
     def predict(self, request: PredictionRequest) -> PredictionResult:
         raise ModelNotLoadedError("no production model")
-
-
-class _DescribingPredictor(_OkPredictor):
-    def describe_model(self) -> ModelInfo:
-        return ModelInfo(
-            name="price-predictor",
-            version="3",
-            stage="production",
-            loaded=True,
-        )
-
-
-def test_health_ok() -> None:
-    resp = TestClient(create_app(_OkPredictor())).get("/health")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    # Plain PredictorService without describe_model -> no model_info.
-    assert body["model_info"] is None
-
-
-def test_health_exposes_model_info_when_predictor_supports_it() -> None:
-    resp = TestClient(create_app(_DescribingPredictor())).get("/health")
-    assert resp.status_code == 200
-    info = resp.json()["model_info"]
-    assert info == {
-        "name": "price-predictor",
-        "version": "3",
-        "stage": "production",
-        "loaded": True,
-        "metrics": {},
-        "algorithm": None,
-    }
 
 
 def test_describe_model_reflects_load_state() -> None:
@@ -176,7 +149,7 @@ def test_health_answers_while_a_prediction_is_running() -> None:
         assert prediction.result().status_code == 200
 
 
-class _BrokenPredictor:
+class _BrokenPredictor(_OkPredictor):
     def predict(self, request: PredictionRequest) -> PredictionResult:
         raise ValueError("model returned -34140")
 
@@ -215,7 +188,7 @@ def test_unavailable_tells_the_client_when_to_come_back() -> None:
 
 
 @pytest.mark.parametrize("predictor", [_OkPredictor(), _BrokenPredictor()])
-def test_request_id_from_the_gateway_comes_back_even_on_a_crash(predictor: object) -> None:
+def test_request_id_from_the_gateway_comes_back_even_on_a_crash(predictor: _OkPredictor) -> None:
     client = TestClient(create_app(predictor), raise_server_exceptions=False)
     resp = client.post("/predict", json=_PAYLOAD, headers={"X-Request-ID": "gw-7f3a"})
     assert resp.headers["X-Request-ID"] == "gw-7f3a"

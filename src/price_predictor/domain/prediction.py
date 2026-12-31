@@ -81,6 +81,18 @@ class PredictionRequest(BaseModel):
         validate_build_year_not_future(self.build_year)
         return self
 
+    @model_validator(mode="after")
+    def _floor_within_building(self) -> Self:
+        """No floor above the top one."""
+        if (
+            self.floor is not None
+            and self.floor_count is not None
+            and self.floor > self.floor_count
+        ):
+            msg = f"floor {self.floor} exceeds floor_count {self.floor_count}"
+            raise ValueError(msg)
+        return self
+
 
 class PredictionResult(BaseModel):
     """Point estimate + optional conformal interval."""

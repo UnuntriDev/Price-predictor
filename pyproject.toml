@@ -1,6 +1,6 @@
 [project]
 name = "price-predictor"
-version = "1.0.0"
+version = "1.1.0"
 description = "End-to-end MLOps pipeline for predicting Polish apartment prices from a public Kaggle dataset."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -34,9 +34,7 @@ dependencies = [
     # --- serving ---
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
-    "streamlit>=1.57",
     # --- monitoring ---
-    "evidently>=0.7,<0.8",  # the Report API changed in 0.4, 0.6 and 0.7
     "prometheus-client>=0.21",
 ]
 
@@ -44,6 +42,10 @@ dependencies = [
 Repository = "https://github.com/UnuntriDev/Price-predictor"
 
 [dependency-groups]
+# The form's image installs this group alone, without the ML libraries.
+ui = ["streamlit>=1.57"]
+# `make drift`, on the host only.
+drift = ["evidently>=0.7,<0.8"]  # the Report API changed in 0.4, 0.6 and 0.7
 dev = [
     # CLI tools for `make data`, not imported by the package
     "dvc[s3]>=3.55",
@@ -57,12 +59,21 @@ dev = [
 ]
 
 [tool.uv]
+default-groups = ["dev", "ui", "drift"]
 # xgboost depends on NVIDIA NCCL (about 300 MB) for multi-GPU training.
 # Nothing here trains on a GPU, so the images do not carry it.
-exclude-dependencies = ["nvidia-nccl-cu12"]
+exclude-dependencies = ["nvidia-nccl-cu12", "nvidia-nccl-cu13"]
+# uv.lock does not cover the build backend: these are what hatchling itself needs.
+build-constraint-dependencies = [
+    "packaging==26.4",
+    "pathspec==1.1.1",
+    "pluggy==1.7.0",
+    "tomlkit==0.15.3",
+    "trove-classifiers==2026.9.21.13",
+]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

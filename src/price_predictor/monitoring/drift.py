@@ -12,6 +12,10 @@ from scipy.stats import ks_2samp
 
 from price_predictor.domain import MonitoringError
 
+_P_VALUE_THRESHOLD = 0.05
+_KS_THRESHOLD = 0.1
+_PSI_THRESHOLD = 0.2
+_NULL_SHARE_THRESHOLD = 0.1
 _PSI_EPS = 1e-6
 
 
@@ -30,8 +34,8 @@ def _psi(reference: pl.Series, current: pl.Series) -> float:
     return float(psi)
 
 
-class StatisticalDriftDetector:
-    """Per-column drift check.
+def drifted_columns(reference: pl.DataFrame, current: pl.DataFrame) -> tuple[str, ...]:
+    """Return the columns of ``current`` that drifted from ``reference``.
 
     A numeric column drifts when the difference is both significant and
     large enough to matter. In a large sample almost any difference is
@@ -39,40 +43,25 @@ class StatisticalDriftDetector:
     It also drifts when its share of missing values moves: KS sees only
     the values that are there. PSI counts a missing category as a value.
     """
+    shared = [c for c in reference.columns if c in current.columns]
+    if not shared or reference.height == 0 or current.height == 0:
+        msg = "drift detection needs non-empty frames with shared columns"
+        raise MonitoringError(msg)
 
-    def __init__(
-        self,
-        p_value_threshold: float,
-        ks_threshold: float = 0.1,
-        psi_threshold: float = 0.2,
-        null_share_threshold: float = 0.1,
-    ) -> None:
-        self._p = p_value_threshold
-        self._ks_threshold = ks_threshold
-        self._psi_threshold = psi_threshold
-        self._null_share_threshold = null_share_threshold
-
-    def detect(self, reference: pl.DataFrame, current: pl.DataFrame) -> tuple[str, ...]:
-        """Return the columns of ``current`` that drifted from ``reference``."""
-        shared = [c for c in reference.columns if c in current.columns]
-        if not shared or reference.height == 0 or current.height == 0:
-            msg = "drift detection needs non-empty frames with shared columns"
-            raise MonitoringError(msg)
-
-        drifted: list[str] = []
-        for col in shared:
-            if reference[col].dtype.is_numeric():
-                ref, cur = reference[col].drop_nulls(), current[col].drop_nulls()
-                missing = (current.height - cur.len()) / current.height - (
-                    reference.height - ref.len()
-                ) / reference.height
-                if abs(missing) >= self._null_share_threshold:
-                    drifted.append(col)
-                elif ref.len() and cur.len():
-                    stat = ks_2samp(ref.to_numpy(), cur.to_numpy())
-                    if stat.pvalue < self._p and stat.statistic >= self._ks_threshold:
-                        drifted.append(col)
-            elif _psi(reference[col], current[col]) > self._psi_threshold:
+    drifted: list[str] = []
+    for col in shared:
+        if reference[col].dtype.is_numeric():
+            ref, cur = reference[col].drop_nulls(), current[col].drop_nulls()
+            missing = (current.height - cur.len()) / current.height - (
+                reference.height - ref.len()
+            ) / reference.height
+            if abs(missing) >= _NULL_SHARE_THRESHOLD:
                 drifted.append(col)
+            elif ref.len() and cur.len():
+                stat = ks_2samp(ref.to_numpy(), cur.to_numpy())
+                if stat.pvalue < _P_VALUE_THRESHOLD and stat.statistic >= _KS_THRESHOLD:
+                    drifted.append(col)
+        elif _psi(reference[col], current[col]) > _PSI_THRESHOLD:
+            drifted.append(col)
 
-        return tuple(drifted)
+    return tuple(drifted)

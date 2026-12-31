@@ -52,4 +52,3 @@ def test_only_request_columns_are_used() -> None:
     model = ConformalModel(_FeatureStub(), _EstimatorStub(), interval_ratio=0.1)
     # 'extra' present in raw must not break the request-column selection.
     assert len(model.predict(_raw(2))) == 2
-    assert set(REQUEST_COLUMNS).isdisjoint({"extra"})

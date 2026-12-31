@@ -75,7 +75,8 @@ services:
   api:
     build:
       context: .
-      dockerfile: docker/api.Dockerfile
+      dockerfile: docker/Dockerfile
+      target: api
     environment:
       PP_MLFLOW__TRACKING_URI: http://mlflow:5000
     depends_on:
@@ -87,7 +88,8 @@ services:
   ui:
     build:
       context: .
-      dockerfile: docker/ui.Dockerfile
+      dockerfile: docker/Dockerfile
+      target: ui
     environment:
       PP_INTERNAL_API_URL: http://api:8000
     depends_on:
@@ -121,25 +123,6 @@ services:
         condition: service_started
     ports:
       - "127.0.0.1:3000:3000"
-
-  # On-demand drift job: `docker compose --profile tools run --rm evidently`.
-  # Reuses the API image, reads ./data and writes the HTML report to
-  # ./artifacts on the host.
-  evidently:
-    profiles: ["tools"]
-    build:
-      context: .
-      dockerfile: docker/api.Dockerfile
-    # Docker creates ./artifacts as root, and the image's own user could
-    # not write there.
-    user: root
-    command:
-      ["python", "-m", "price_predictor.monitoring.job"]
-    environment:
-      PP_ARTIFACTS_DIR: /app/artifacts
-    volumes:
-      - ./data:/app/data:ro
-      - ./artifacts:/app/artifacts
 
 volumes:
   pgdata:

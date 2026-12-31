@@ -1,7 +1,7 @@
 # 8. Conformal prediction intervals
 
 - Status: accepted
-- Date: 2026-05-19, amended 2026-12-22
+- Date: 2026-05-19, amended 2026-12-31
 
 ## Context
 
@@ -17,12 +17,17 @@ quantile is the half-width of every interval, in percent.
 ## Consequences
 
 - It works with any regressor and needs no change to training.
-- 90% coverage holds on average, for new listings that resemble the
-  calibration data. It does not hold for each price range, and it weakens
-  as prices drift.
+- 90% coverage is an average over requests drawn like the calibration
+  rows. It is not promised for each city or price range, and it weakens
+  as prices drift. Repeated and linked listings meet the condition only
+  approximately.
+- On the test set the interval covers 89.4%. By tenth of the predicted
+  price it covers from 81.1% (the dearest) to 92.7%, and by city from
+  84.1% (Katowice, 832 rows) to 95.8% (Radom, 545 rows).
+- With only the fields the form asks for, the same interval covers 85.7%,
+  and 75.8% of the dearest tenth. It is calibrated on complete data.
 - The first version used errors in PLN, so every apartment got the same
-  ±205,008 PLN. That covered almost all cheap apartments and 59% of the
-  most expensive tenth. With percentages every tenth is between 84% and
-  93%, and the average interval is 10% narrower.
+  width. On the same test set a fixed width covers only 57.7% of the
+  dearest tenth, and the interval in percent is on average 12% narrower.
 - Models registered before this change (v1 to v3) keep their fixed width,
   so rolling back to them still works.

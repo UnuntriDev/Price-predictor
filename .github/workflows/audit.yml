@@ -28,5 +28,12 @@ jobs:
 
       - name: Audit what the images install
         run: |
-          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
-          uvx pip-audit --requirement requirements.txt --require-hashes --disable-pip
+          uv export --frozen --no-default-groups --group ui --no-emit-project --format requirements-txt -o requirements.txt
+          # Only advisories without a fixed version; delete a line once there is one.
+          ignore=(
+            # lightgbm: a crafted model file. Loading a model runs its code anyway (ADR 0011).
+            --ignore-vuln CVE-2026-92786
+            # pillow: ImageMath on a crafted image. Nothing here opens user images.
+            --ignore-vuln CVE-2026-137940
+          )
+          uvx pip-audit --requirement requirements.txt --require-hashes --disable-pip "${ignore[@]}"

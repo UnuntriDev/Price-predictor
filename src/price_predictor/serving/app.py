@@ -46,9 +46,7 @@ def create_app(predictor: PredictorService) -> FastAPI:
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # ADR 0011: only starts the load, so /health works right away.
-        warmup = getattr(predictor, "warmup", None)
-        if callable(warmup):
-            warmup()
+        predictor.warmup()
         yield
 
     app = FastAPI(title="PricePredictor API", version=__version__, lifespan=_lifespan)
@@ -68,18 +66,15 @@ def create_app(predictor: PredictorService) -> FastAPI:
 
     @app.get("/health", response_model=HealthResponse, tags=["ops"])
     async def health() -> HealthResponse:
-        describe = getattr(predictor, "describe_model", None)
-        info = describe() if callable(describe) else None
-        return HealthResponse(status="ok", version=__version__, model_info=info)
+        return HealthResponse(
+            status="ok", version=__version__, model_info=predictor.describe_model()
+        )
 
     @app.get("/ready", tags=["ops"])
     async def ready() -> Response:
         # For a load balancer: /health stays 200 while the model is missing.
-        describe = getattr(predictor, "describe_model", None)
-        if callable(describe) and not describe().loaded:
-            warmup = getattr(predictor, "warmup", None)
-            if callable(warmup):
-                warmup()  # A replica with no traffic would never retry a failed load.
+        if not predictor.describe_model().loaded:
+            predictor.warmup()  # A replica with no traffic would never retry a failed load.
             return _json_error(_HTTP_SERVICE_UNAVAILABLE, "model not loaded", _RETRY_AFTER)
         return Response(status_code=204)
 

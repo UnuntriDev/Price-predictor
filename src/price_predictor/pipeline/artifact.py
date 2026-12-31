@@ -42,9 +42,10 @@ class ConformalModel:
     def _features(self, raw: Any) -> Any:
         # A request has no month and is priced at the latest one. Rows of a
         # test set have theirs, and scoring must not move them in time.
-        month = [column for column in ("snapshot_month",) if column in raw.columns]
-        frame = pl.from_pandas(raw[[*REQUEST_COLUMNS, *month]])
-        return self._feature_pipeline.transform(frame).to_pandas()
+        columns = list(REQUEST_COLUMNS)
+        if "snapshot_month" in raw.columns:
+            columns.append("snapshot_month")
+        return self._feature_pipeline.transform(pl.from_pandas(raw[columns])).to_pandas()
 
     def predict(self, raw: Any) -> npt.NDArray[Any]:
         """Point predictions (PLN) for a pandas frame that has REQUEST_COLUMNS."""

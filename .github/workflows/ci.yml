@@ -30,8 +30,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Sync (frozen) environment
-        run: uv sync --frozen
+      - name: Sync environment (fails on a stale uv.lock)
+        run: uv sync --locked
 
       - name: Validate compose, Prometheus and alert files
         run: |
@@ -74,11 +74,21 @@ jobs:
           - image: api
             check: "import urllib.request as u, xgboost, lightgbm, catboost; u.urlopen('http://127.0.0.1:8000/health')"
           - image: ui
-            check: "import price_predictor.ui.streamlit_app"
+            check: "import price_predictor.ui.streamlit_app, importlib.util as i; assert not i.find_spec('xgboost')"
           - image: spaces
             check: "import urllib.request as u, xgboost, lightgbm, catboost, price_predictor.ui.streamlit_app; u.urlopen('http://127.0.0.1:8000/health')"
           - image: mlflow
+            file: docker/mlflow.Dockerfile
             check: "import mlflow, psycopg2"
+            # As in docker-compose.yml, but on sqlite: there is no Postgres here.
+            command: >-
+              mlflow server
+              --host 0.0.0.0 --port 5000
+              --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000
+              --backend-store-uri sqlite:////tmp/mlflow.db
+              --artifacts-destination /mlruns
+            # The image has no HEALTHCHECK of its own.
+            health: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health')"
     env:
       IMAGE: price-predictor-${{ matrix.image }}:ci
     steps:
@@ -91,19 +101,23 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: docker/${{ matrix.image }}.Dockerfile
+          file: ${{ matrix.file || 'docker/Dockerfile' }}
+          target: ${{ matrix.image }}
           push: false
           load: true
           tags: ${{ env.IMAGE }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-      - name: Start it and wait for its own health check
-        if: matrix.image != 'mlflow'
+      - name: Start it and wait for its health check
+        env:
+          COMMAND: ${{ matrix.command }}
+          HEALTH: ${{ matrix.health }}
         run: |
           # No registry on purpose: the service must come up without a model.
-          docker run -d --name smoke --health-interval=2s \
-            -e PP_MLFLOW__TRACKING_URI=http://127.0.0.1:1 "$IMAGE"
+          # $COMMAND is unquoted on purpose: it is a list of words.
+          docker run -d --name smoke --health-interval=2s ${HEALTH:+--health-cmd="$HEALTH"} \
+            -e PP_MLFLOW__TRACKING_URI=http://127.0.0.1:1 "$IMAGE" $COMMAND
           for _ in $(seq 60); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' smoke)" = healthy ] && break
             sleep 2
@@ -116,9 +130,4 @@ jobs:
       - name: Import what the image is for
         env:
           CHECK: ${{ matrix.check }}
-        run: |
-          if [ "${{ matrix.image }}" = mlflow ]; then
-            docker run --rm "$IMAGE" python -c "$CHECK"
-          else
-            docker exec smoke python -c "$CHECK" || { docker logs smoke; exit 1; }
-          fi
+        run: docker exec smoke python -c "$CHECK" || { docker logs smoke; exit 1; }

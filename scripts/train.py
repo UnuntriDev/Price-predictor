@@ -30,14 +30,12 @@ def main() -> int:
 
     try:
         cfg = compose_config(sys.argv[1:])
-        frame = load_listings(raw_dir).collect()
-        if frame.is_empty():
-            sys.stdout.write(f"[train] no listings under {raw_dir}; run `make data` first\n")
-            return 2
+        frame = load_listings(raw_dir)
         result = run_training(
             frame,
             registry,
             model_name=settings.api.model_name,
+            stage=settings.api.model_stage,
             estimator_name=str(cfg.model.name),
             estimator_params=dict(cfg.model.params),
         )
@@ -46,14 +44,21 @@ def main() -> int:
         return 2
 
     metrics = result.metrics
+    advice = (
+        "promote. To serve it"
+        if result.recommendation.should_promote
+        else "hold. If you decide to serve it anyway"
+    )
     sys.stdout.write(
         f"[train] {result.model_version.name} v{result.model_version.version} | "
         f"MAE={metrics['mae']:.0f} (baseline {metrics['baseline_mae']:.0f}) "
         f"MAPE={metrics['mape']:.1%} R2={metrics['r2']:.3f} | "
         f"interval +-{metrics['interval_ratio']:.1%} covers {metrics['interval_coverage']:.1%} "
         f"({metrics['interval_coverage_top_decile']:.1%} of the dearest tenth)\n"
+        f"[train] with only what the form asks for: MAE={metrics['form_mae']:.0f}, "
+        f"interval covers {metrics['form_interval_coverage']:.1%}\n"
         f"[train] {result.recommendation.reason}\n"
-        f"[train] to serve it: make promote VERSION={result.model_version.version}\n"
+        f"[train] advice: {advice}: make promote VERSION={result.model_version.version}\n"
     )
     return 0
 

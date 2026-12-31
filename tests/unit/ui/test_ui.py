@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import time
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -12,15 +13,28 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from price_predictor.domain import CityEnum, OwnershipType, PredictionRequest, PropertyType
+from price_predictor.features import FEATURE_COLUMNS
+from price_predictor.pipeline.training import FORM_OMITS
+from price_predictor.serving.schemas import HealthResponse
 from price_predictor.ui import streamlit_app
 from price_predictor.ui.locations import (
+    CITY_NAMES,
     DISTRICT_CENTRE,
     DISTRICT_OTHER,
     resolve_from_choice,
 )
-from price_predictor.ui.streamlit_app import _floor_error, _margin_percent, _marker_position
+from price_predictor.ui.streamlit_app import (
+    _OWNERSHIP,
+    _PROPERTY_TYPES,
+    _data_period,
+    _floor_error,
+    _margin_percent,
+    _marker_position,
+)
 
 
 def test_centre_is_zero_kilometres_from_itself() -> None:
@@ -57,19 +71,31 @@ def test_floor_cannot_be_above_the_building() -> None:
     assert _floor_error(floor=6, floor_count=5) is not None
 
 
+def test_every_option_is_one_the_api_knows() -> None:
+    assert set(CITY_NAMES) == set(CityEnum)
+    assert set(_OWNERSHIP) == set(OwnershipType)
+    assert set(_PROPERTY_TYPES) - {""} == set(PropertyType)
+
+
 class _Api:
-    """Answers the UI's HTTP calls; ``status`` decides how /predict ends."""
+    """Answers the UI's HTTP calls in the API's own types; ``status`` decides how /predict ends."""
 
     def __init__(self) -> None:
         self.status = 200
-        self.health: dict[str, Any] = {}
+        self.delay = 0.0
+        self.model: dict[str, Any] = {"version": "", "loaded": False}
         self.failure: Exception | None = None
         self.payloads: list[dict[str, Any]] = []
 
     def __call__(self, request: Any, timeout: float) -> BytesIO:
         if isinstance(request, str):
-            return BytesIO(json.dumps(self.health).encode())
-        self.payloads.append(json.loads(request.data))
+            info = {"name": "price-predictor", "stage": "production", **self.model}
+            health = HealthResponse(status="ok", version="1", model_info=info)
+            return BytesIO(health.model_dump_json().encode())
+        payload = json.loads(request.data)
+        PredictionRequest(**payload)  # The form shows an error if this raises.
+        self.payloads.append(payload)
+        time.sleep(self.delay)
         if self.failure is not None:
             raise self.failure
         if self.status != 200:
@@ -81,6 +107,7 @@ class _Api:
 def api(monkeypatch: pytest.MonkeyPatch) -> _Api:
     fake = _Api()
     monkeypatch.setattr(urllib.request, "urlopen", fake)
+    st.cache_data.clear()  # /health is cached across sessions, so across tests too.
     return fake
 
 
@@ -125,8 +152,32 @@ def test_changing_the_form_keeps_the_old_result_until_asked(api: _Api) -> None:
     assert not any("wcześniej wysłanych" in caption.value for caption in app.caption)
 
 
-def test_dropped_connection_shows_an_error_and_unlocks_the_form(api: _Api) -> None:
-    api.failure = http.client.RemoteDisconnected("Remote end closed connection without response")
+def test_change_made_during_a_request_does_not_lose_the_price(api: _Api) -> None:
+    app = _open_form()
+    api.delay = 1.0
+    # The timeout stops the script while it waits, as Streamlit does on a change in the form.
+    with pytest.raises(RuntimeError, match="timed out"):
+        app.button(key="submit").click().run(timeout=0.5)
+    app.button(key="submit").set_value(False)
+    app.number_input[0].set_value(80.0).run()
+
+    assert app.session_state["outcome"]["payload"]["square_meters"] == 55.0
+    assert "55 m²" in app.session_state["outcome"]["summary"]["Mieszkanie"]
+    assert "847\u00a0000" in _html(app)
+    assert not app.button(key="submit").disabled
+    assert len(api.payloads) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        http.client.RemoteDisconnected("Remote end closed connection without response"),
+        RuntimeError("a bug"),
+    ],
+    ids=["dropped connection", "unexpected"],
+)
+def test_failure_shows_an_error_and_unlocks_the_form(api: _Api, failure: Exception) -> None:
+    api.failure = failure
     app = _open_form()
     app.button(key="submit").click().run()
     assert not app.exception
@@ -135,24 +186,85 @@ def test_dropped_connection_shows_an_error_and_unlocks_the_form(api: _Api) -> No
 
 
 def test_model_section_shows_the_figures_of_the_version_being_served(api: _Api) -> None:
-    api.health = {
-        "model_info": {
-            "name": "price-predictor",
-            "version": "7",
-            "stage": "production",
-            "loaded": True,
-            "algorithm": "lightgbm",
-            "metrics": {"mae": 85_384.26, "r2": 0.8928, "interval_coverage": 0.8987},
-        }
+    api.model = {
+        "version": "7",
+        "loaded": True,
+        "algorithm": "lightgbm",
+        # JSON has no NaN: it reaches the form as null.
+        "metrics": {
+            "mae": 85_384.26,
+            "rmse": float("nan"),
+            "r2": 0.8928,
+            "interval_coverage": 0.8987,
+        },
     }
-    streamlit_app._fetch_health.clear()
     app = _open_form()
     assert {metric.label: metric.value for metric in app.metric} == {
         "MAE": "85\u00a0384\u00a0zł",
         "R²": "0,893",
         "Pokrycie przedziału": "89,9%",
     }
-    assert any("LightGBM" in block.proto.body for block in app.get("html"))
+    assert "LightGBM" in _html(app)
+
+
+_COMPLETE = {"mae": 91_228.0, "interval_coverage": 0.894}
+_FORM = {"form_mae": 103_572.0, "form_interval_coverage": 0.857}
+
+
+@pytest.mark.parametrize(
+    ("metrics", "mae", "coverage", "warned"),
+    [
+        (_COMPLETE | _FORM, "103\u00a0572\u00a0zł", "85,7%", False),
+        (_COMPLETE, "91\u00a0228\u00a0zł", "89,4%", True),
+    ],
+    ids=["measured on the form's fields", "measured on complete data only"],
+)
+def test_accuracy_is_what_the_form_gives_or_says_it_is_not(
+    api: _Api, metrics: dict[str, float], mae: str, coverage: str, warned: bool
+) -> None:
+    api.model = {"version": "8", "loaded": True, "metrics": metrics}
+    app = _open_form()
+    app.button(key="submit").click().run()
+    shown = {metric.label: metric.value for metric in app.metric}
+    assert shown == {"MAE": mae, "Pokrycie przedziału": coverage}
+    assert f"objęły {coverage} cen" in _html(app)
+    # Once under the price, once in the model section.
+    page = _html(app) + "".join(caption.value for caption in app.caption)
+    assert page.count("pełnych danych") == (2 if warned else 0)
+
+
+def test_form_leaves_out_the_fields_its_accuracy_is_measured_without(api: _Api) -> None:
+    app = _open_form()
+    next(box for box in app.selectbox if box.label == "Typ budynku").set_value("tenement")
+    app.button(key="submit").click().run()
+    assert set(FEATURE_COLUMNS) - set(api.payloads[-1]) == set(FORM_OMITS)
+
+
+def _html(app: AppTest) -> str:
+    return "".join(block.proto.body for block in app.get("html"))
+
+
+def test_data_figures_come_from_the_version_being_served(api: _Api) -> None:
+    api.model = {
+        "version": "8",
+        "loaded": True,
+        "rows": 201_345,
+        "first_month": "2024-01",
+        "last_month": "2024-09",
+    }
+    app = _open_form()
+    app.button(key="submit").click().run()
+    assert not app.exception
+    page = _html(app)
+    period = "od stycznia 2024 do września 2024"
+    assert page.count(period) == 2  # The result card and the model section.
+    assert f"201\u00a0345, {period}" in page
+
+
+@pytest.mark.parametrize("month", [None, "2024/01", "2024-13", "2024-00", "2024"])
+def test_missing_or_malformed_month_means_no_data_period(month: str | None) -> None:
+    # The registry's tags can be edited by hand. One of these once hid a valid price.
+    assert _data_period({"first_month": month, "last_month": "2024-09"}) is None
 
 
 def test_place_off_the_list_is_priced_at_the_distance_given(api: _Api) -> None:

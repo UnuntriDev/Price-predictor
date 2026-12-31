@@ -32,12 +32,6 @@ class APISettings(BaseModel):
     load_timeout_seconds: float = Field(default=20.0, ge=0.0)
 
 
-class MonitoringSettings(BaseModel):
-    """Drift thresholds."""
-
-    drift_p_value_threshold: float = Field(default=0.05, gt=0.0, lt=1.0)
-
-
 class LoggingSettings(BaseModel):
     """structlog options."""
 
@@ -61,7 +55,6 @@ class Settings(BaseSettings):
 
     mlflow: MLflowSettings = Field(default_factory=MLflowSettings)
     api: APISettings = Field(default_factory=APISettings)
-    monitoring: MonitoringSettings = Field(default_factory=MonitoringSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
 
 

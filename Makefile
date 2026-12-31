@@ -20,8 +20,8 @@ format: ## Ruff auto-format
 type: ## mypy --strict on the package and the scripts
 	uv run mypy src/ scripts/
 
-test: ## Run the test suite
-	uv run pytest
+test: ## Run the test suite with the coverage floor
+	uv run pytest --cov
 
 pre-commit: ## Run every pre-commit hook
 	uv run pre-commit run --all-files
@@ -60,7 +60,7 @@ evaluate: ## Score a model fitted on the earlier months against the last two
 promote: ## Serve a registered model version, e.g. `make promote VERSION=3`
 	uv run python scripts/promote.py $(VERSION)
 
-drift: ## Compare listings new in the latest month with earlier ones; exits 1 on drift
+drift: ## Compare listings new in the latest month with the three months before; fails on drift
 	uv run python -m price_predictor.monitoring.job
 
 data-push: ## Push DVC-tracked data to the MinIO remote

@@ -2,27 +2,54 @@ name: Deploy to Hugging Face Spaces
 
 # Runs on v* tags or by hand, and only after CI passes on the same commit.
 # The deploy job is a no-op when the HF secrets are absent, e.g. in forks.
-# A v* tag also publishes the api and ui images to GHCR.
+# A v* tag also publishes the api and ui images to GHCR, after the deploy.
 
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
 
+# One deploy at a time, and every tag gets its turn. ci.yml has a group of its
+# own that starts with "ci-": sharing one would cancel this run.
+concurrency:
+  group: deploy-spaces
+  queue: max
+
 permissions:
   contents: read
 
 jobs:
+  tag:
+    name: Check that the tag is the package version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # A step condition, not a job one: a skipped job would skip the deploy too.
+      - name: Compare the tag with pyproject.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but pyproject.toml has version $version."
+            exit 1
+          fi
+
   ci:
+    needs: tag
     uses: ./.github/workflows/ci.yml
 
   deploy:
     needs: ci
     name: Push image-config repo to the Space
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_SPACE_ID: ${{ secrets.HF_SPACE_ID }}
+      # The demo's registry is public to read, so the model check always runs.
+      PP_MLFLOW__TRACKING_URI: ${{ secrets.PP_MLFLOW__TRACKING_URI || 'https://dagshub.com/UnuntriDev/Price-predictor.mlflow' }}
     steps:
       - name: Guard on missing secrets
         id: guard
@@ -41,7 +68,7 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         run: |
           # HF Spaces (Docker SDK) needs a root Dockerfile + README header.
-          cp docker/spaces.Dockerfile Dockerfile
+          cp docker/Dockerfile Dockerfile
           {
             echo "---"
             echo "title: PricePredictor"
@@ -54,6 +81,49 @@ jobs:
           } > README.hf.md
           mv README.hf.md README.md
 
+      - name: Check that the image loads the production model
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+        run: |
+          # The tree assembled above, so this is the build the Space will do.
+          docker build -t demo .
+          docker run -d --name demo -e PP_MLFLOW__TRACKING_URI \
+            -e MLFLOW_TRACKING_USERNAME -e MLFLOW_TRACKING_PASSWORD demo
+          # Five minutes: MLflow alone retries a dead registry for about four.
+          for _ in $(seq 60); do
+            if docker exec demo python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready')" 2>/dev/null; then
+              echo "The production model is loaded."
+              exit 0
+            fi
+            sleep 5
+          done
+          docker logs demo
+          echo "::error::The image did not load the production model - not deploying."
+          exit 1
+
+      - name: Check that the model answers a request
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          # Only the required fields of PredictionRequest.
+          REQUEST: >-
+            {"city": "warszawa", "square_meters": 50, "rooms": 2, "centre_distance_km": 3,
+            "poi_count": 10, "ownership": "condominium", "has_parking": false,
+            "has_balcony": true, "has_security": false, "has_storage": false}
+        run: |
+          docker exec -e REQUEST demo python -c "
+          import os, urllib.request as u
+          request = u.Request('http://127.0.0.1:8000/predict', os.environ['REQUEST'].encode(), {'Content-Type': 'application/json'})
+          answer = u.urlopen(request)
+          print(answer.status, answer.read().decode())
+          assert answer.status == 200
+          " || {
+            docker logs demo
+            echo "::error::The production model loads but does not answer /predict - not deploying."
+            exit 1
+          }
+
       - name: Push to Space
         if: steps.guard.outputs.skip != 'true'
         run: |
@@ -63,8 +133,37 @@ jobs:
           git commit -m "ci: deploy ${GITHUB_SHA::7}" --allow-empty
           git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_ID}.git" HEAD:main
 
+      - name: Wait until the Space runs this commit
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          sha=$(git rev-parse HEAD)
+          # Thirty minutes. runtime.sha is the commit that runs; the top-level sha
+          # is only the last push, and the old build keeps running until then.
+          # Not covered: a Space whose own PP_MLFLOW__TRACKING_URI is missing or wrong.
+          for i in $(seq 120); do
+            sleep 15
+            state=$(curl -sSfL --max-time 10 -H "Authorization: Bearer ${HF_TOKEN}" \
+              "https://huggingface.co/api/spaces/${HF_SPACE_ID}" | jq -r '"\(.runtime.stage) \(.runtime.sha)"') || state=""
+            echo "${state:-no answer}"
+            case "$state" in
+              "RUNNING $sha")
+                echo "The Space runs $sha."
+                exit 0
+                ;;
+              *_ERROR\ *)
+                # An error names no commit: for two minutes it may be the previous deploy's.
+                if [ "$i" -gt 8 ]; then
+                  echo "::error::The Space failed (${state% *}) - see its build and container logs."
+                  exit 1
+                fi
+                ;;
+            esac
+          done
+          echo "::error::The Space does not run $sha after 30 minutes. Last answer: ${state:-none}."
+          exit 1
+
   images:
-    needs: ci
+    needs: deploy
     if: startsWith(github.ref, 'refs/tags/v')
     name: Publish the ${{ matrix.image }} image to GHCR
     runs-on: ubuntu-latest
@@ -96,7 +195,8 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: docker/${{ matrix.image }}.Dockerfile
+          file: docker/Dockerfile
+          target: ${{ matrix.image }}
           push: true
           tags: |
             ${{ steps.name.outputs.ref }}:${{ github.ref_name }}

@@ -7,7 +7,8 @@ services:
   app:
     build:
       context: .
-      dockerfile: docker/spaces.Dockerfile
+      dockerfile: docker/Dockerfile
+      target: spaces
     environment:
       # ADR 0011: model is pulled from a REMOTE MLflow registry at
       # startup. Point this at your tracking server; if left at the

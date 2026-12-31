@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
+import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -48,19 +52,21 @@ _AMENITIES: dict[str, str] = {
     "has_storage": "Komórka lokatorska",
 }
 
-_DATA_PERIOD = "od sierpnia 2023 do czerwca 2024"
+_MONTHS_GENITIVE = (
+    "stycznia",
+    "lutego",
+    "marca",
+    "kwietnia",
+    "maja",
+    "czerwca",
+    "lipca",
+    "sierpnia",
+    "września",
+    "października",
+    "listopada",
+    "grudnia",
+)
 
-# How the figures that /health passes on from the registry are shown:
-# label, tooltip. A version registered without one simply shows fewer.
-_METRIC_VIEWS: dict[str, tuple[str, str]] = {
-    "mae": ("MAE", "Średni błąd: o tyle przeciętnie wycena mija się z ceną ofertową."),
-    "rmse": ("RMSE", "Błąd, w którym duże pomyłki liczą się mocniej niż małe."),
-    "r2": ("R²", "Jaką część różnic w cenach wyjaśnia model. Najlepszy wynik to 1."),
-    "interval_coverage": (
-        "Pokrycie przedziału",
-        "Tyle cen w danych testowych zmieściło się w przedziale.",
-    ),
-}
 _ALGORITHM_NAMES = {"xgboost": "XGBoost", "lightgbm": "LightGBM", "catboost": "CatBoost"}
 _REGISTRY_URL = "https://dagshub.com/UnuntriDev/Price-predictor.mlflow"
 _REPO_URL = "https://github.com/UnuntriDev/Price-predictor"
@@ -78,12 +84,12 @@ def _call_predict(payload: dict[str, Any]) -> dict[str, Any]:
         return body
 
 
-# Streamlit re-runs the script top-to-bottom on every widget change;
-# the cache avoids a fresh localhost roundtrip per keystroke.
 # A dropped connection or a non-JSON answer is not a URLError.
 _REQUEST_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 
+# Streamlit re-runs the script top-to-bottom on every widget change;
+# the cache avoids a fresh localhost roundtrip per keystroke.
 @st.cache_data(ttl=30, show_spinner=False)
 def _fetch_health() -> dict[str, Any] | None:
     try:
@@ -94,6 +100,10 @@ def _fetch_health() -> dict[str, Any] | None:
         return None
 
 
+def _model_info() -> dict[str, Any]:
+    return (_fetch_health() or {}).get("model_info") or {}
+
+
 def _error_message(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code == 503:
@@ -101,6 +111,8 @@ def _error_message(exc: Exception) -> str:
         if exc.code == 422:
             return "Model nie przyjął tych danych. Sprawdź wartości w formularzu."
         return f"Nie udało się obliczyć ceny (błąd {exc.code}). Spróbuj ponownie."
+    if not isinstance(exc, _REQUEST_ERRORS):
+        return "Nie udało się obliczyć ceny. Spróbuj ponownie."
     return "Brak połączenia z usługą wyceny. Spróbuj ponownie za chwilę."
 
 
@@ -115,25 +127,72 @@ def _group(value: float) -> str:
     return f"{round(value):,}".replace(",", "\u00a0")
 
 
+def _fmt_zloty(value: float) -> str:
+    return f"{_group(value)}\u00a0zł"
+
+
 def _fmt_price(value: float) -> str:
     """Rounded to 1,000 PLN: more digits would suggest precision the model lacks."""
-    return f"{_group(round(value, -3))}\u00a0zł"
+    return _fmt_zloty(round(value, -3))
 
 
 def _fmt_percent(share: float) -> str:
     return f"{share * 100:.1f}%".replace(".", ",")
 
 
-def _fmt_metric(name: str, value: float) -> str:
-    if name in ("mae", "rmse"):
-        return f"{_group(value)}\u00a0zł"
-    return _fmt_percent(value) if name == "interval_coverage" else f"{value:.3f}".replace(".", ",")
+def _fmt_score(value: float) -> str:
+    return f"{value:.3f}".replace(".", ",")
+
+
+# How the figures that /health passes on from the registry are shown:
+# label, format, tooltip. A version registered without one simply shows fewer.
+_METRIC_VIEWS: dict[str, tuple[str, Callable[[float], str], str]] = {
+    "mae": (
+        "MAE",
+        _fmt_zloty,
+        "Średni błąd: o tyle przeciętnie wycena mija się z ceną ofertową.",
+    ),
+    "rmse": ("RMSE", _fmt_zloty, "Błąd, w którym duże pomyłki liczą się mocniej niż małe."),
+    "r2": ("R²", _fmt_score, "Jaką część różnic w cenach wyjaśnia model. Najlepszy wynik to 1."),
+    "interval_coverage": (
+        "Pokrycie przedziału",
+        _fmt_percent,
+        "Tyle cen w danych testowych zmieściło się w przedziale.",
+    ),
+}
+_COMPLETE_DATA_NOTE = (
+    "Zmierzono to na pełnych danych. Formularz pomija część pól, więc wycena z niego jest "
+    "mniej dokładna."
+)
+
+
+def _figures(info: dict[str, Any]) -> tuple[dict[str, float], bool]:
+    """Metrics to show, and whether they were measured on the form's fields alone."""
+    # A NaN metric arrives as null.
+    metrics = {k: v for k, v in (info.get("metrics") or {}).items() if v is not None}
+    form = {k.removeprefix("form_"): v for k, v in metrics.items() if k.startswith("form_")}
+    return form or metrics, bool(form)
 
 
 def _fmt_rooms(rooms: int) -> str:
     if rooms == 1:
         return "1 pokój"
     return f"{rooms} pokoje" if rooms in (2, 3, 4) else f"{rooms} pokoi"
+
+
+def _fmt_month(month: str | None) -> str | None:
+    """Genitive, as the period needs it: 2023-08 is "sierpnia 2023".
+
+    None if missing or malformed: the registry's tags can be edited by hand.
+    """
+    match = re.fullmatch(r"([0-9]{4})-(0[1-9]|1[0-2])", month or "")
+    return f"{_MONTHS_GENITIVE[int(match[2]) - 1]} {match[1]}" if match else None
+
+
+def _data_period(info: dict[str, Any]) -> str | None:
+    """Months of the training data, or None for a version registered without them."""
+    first, last = _fmt_month(info.get("first_month")), _fmt_month(info.get("last_month"))
+    return f"od {first} do {last}" if first and last else None
 
 
 def _margin_percent(price: int, high: int) -> int:
@@ -271,44 +330,76 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
 
 
 def _start_prediction() -> None:
-    st.session_state["pending"] = True
+    st.session_state["request"] = {}
 
 
 def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
-    """Call the API once and keep the outcome for the next run of the script."""
-    # First, so that no failure below can leave the button disabled.
-    st.session_state["pending"] = False
+    """Call the API once and keep the outcome for the next run of the script.
+
+    A change in the form stops the script at its next Streamlit call and starts
+    it again. The request runs in its own thread, so that the new run can wait
+    for the same answer. It stays in the session until its outcome is stored.
+    """
+    request: dict[str, Any] = st.session_state["request"]
     outcome: dict[str, Any]
     try:
+        if not request:
+            request.update(
+                payload=payload,
+                summary=_summary(payload, location),
+                answer=ThreadPoolExecutor(max_workers=1).submit(_call_predict, payload),
+            )
+        result = request["answer"].result()
+        info = _model_info()
         outcome = {
-            "payload": payload,
-            "summary": _summary(payload, location),
-            "result": _call_predict(payload),
+            "payload": request["payload"],
+            "summary": request["summary"],
+            "result": result,
+            # Kept with the price: a restart may start serving another version.
+            "data_period": _data_period(info),
+            "figures": _figures(info),
         }
-    except _REQUEST_ERRORS as exc:
+    except Exception as exc:  # Anything not caught here would leave the button disabled.
+        if not isinstance(exc, _REQUEST_ERRORS):
+            logging.getLogger(__name__).exception("prediction failed")
         outcome = {"error": _error_message(exc)}
     st.session_state["outcome"] = outcome
+    st.session_state["request"] = None
 
 
-def _interval_chart(price: int, low: int, high: int) -> str:
+def _coverage_note(metrics: dict[str, float], for_form: bool) -> str:
+    """How often such intervals were right, as far as the served version tells."""
+    coverage = metrics.get("interval_coverage")
+    if coverage is None:
+        return "Przedział nie jest gwarancją dla tego mieszkania."
+    fields = " przy polach, o które pyta formularz" if for_form else ""
+    return (
+        f"W danych testowych takie przedziały objęły {_fmt_percent(coverage)} cen "
+        f"ofertowych{fields}. {'' if for_form else _COMPLETE_DATA_NOTE + ' '}"
+        "To wynik dla całego zbioru, a nie gwarancja dla tego mieszkania."
+    )
+
+
+def _interval_chart(price: int, low: int, high: int, note: str) -> str:
     """A line from low to high with the prediction marked where it really falls."""
     position = _marker_position(price, low, high)
     return (
         '<div class="interval">'
-        f'<p class="note">Przedział 90% (± {_margin_percent(price, high)}%)</p>'
+        f'<p class="note">Prawdopodobny przedział (± {_margin_percent(price, high)}%)</p>'
         f'<div class="range" role="img" aria-label="Szacunek {_fmt_price(price)} w przedziale '
         f'od {_fmt_price(low)} do {_fmt_price(high)}">'
         f'<span style="left: {position:.1f}%"></span></div>'
         f'<div class="range-ends"><span>{_fmt_price(low)}</span>'
         f"<span>{_fmt_price(high)}</span></div>"
-        '<p class="note">W danych testowych takie przedziały objęły około 90% cen ofertowych. '
-        "To wynik dla całego zbioru, a nie gwarancja dla tego mieszkania.</p></div>"
+        f'<p class="note">{note}</p></div>'
     )
 
 
 def _show_result(outcome: dict[str, Any], payload: dict[str, Any]) -> None:
     result, square_meters = outcome["result"], outcome["payload"]["square_meters"]
     price = result["predicted_price"]
+    period = outcome["data_period"]
+    source = f", według ogłoszeń {period}" if period else ""
     low, high = result.get("interval_low"), result.get("interval_high")
     if payload != outcome["payload"]:
         st.caption(
@@ -318,11 +409,10 @@ def _show_result(outcome: dict[str, Any], payload: dict[str, Any]) -> None:
     st.html(
         '<p class="note">Szacunkowa cena ofertowa</p>'
         f'<p class="price">{_fmt_price(price)}</p>'
-        f'<p class="note">{_group(round(price / square_meters, -2))}\u00a0zł/m², '
-        f"według ogłoszeń {_DATA_PERIOD}</p>"
+        f'<p class="note">{_group(round(price / square_meters, -2))}\u00a0zł/m²{source}</p>'
     )
     if low is not None and high is not None:
-        st.html(_interval_chart(price, low, high))
+        st.html(_interval_chart(price, low, high, _coverage_note(*outcome["figures"])))
     st.html(_facts(outcome["summary"]))
     st.caption(
         "To szacunek historycznej ceny z ogłoszenia, a nie aktualna wartość rynkowa ani "
@@ -331,7 +421,7 @@ def _show_result(outcome: dict[str, Any], payload: dict[str, Any]) -> None:
 
 
 def _about_model() -> None:
-    info: dict[str, Any] = (_fetch_health() or {}).get("model_info") or {}
+    info = _model_info()
     if not info:
         status, version = "brak połączenia z usługą wyceny", ""
     elif info.get("loaded"):
@@ -341,25 +431,31 @@ def _about_model() -> None:
     if not version:
         _fetch_health.clear()  # Check again on the next run, not in 30 seconds.
 
-    metrics: dict[str, float] = info.get("metrics") or {}
-    algorithm = info.get("algorithm")
+    metrics, for_form = _figures(info)
+    algorithm, rows, period = info.get("algorithm"), info.get("rows"), _data_period(info)
     with st.expander("O modelu"):
         shown = [name for name in _METRIC_VIEWS if name in metrics]
         if shown:
             with st.container(horizontal=True):
                 for name in shown:
-                    label, meaning = _METRIC_VIEWS[name]
+                    label, fmt, meaning = _METRIC_VIEWS[name]
                     dearest = metrics.get("interval_coverage_top_decile")
                     if name == "interval_coverage" and dearest is not None:
                         meaning += (
                             f" Dla najdroższej dziesiątej części wycen było to "
                             f"{_fmt_percent(dearest)}."
                         )
-                    st.metric(label, _fmt_metric(name, metrics[name]), help=meaning, width=140)
+                    st.metric(label, fmt(metrics[name]), help=meaning, width=140)
+            st.caption(
+                "Wyniki dla danych testowych, w których wypełniono tylko pola z formularza."
+                if for_form
+                else _COMPLETE_DATA_NOTE
+            )
         facts = {"Model": f"{info['name']} v{version}, {status}" if version else status}
         if algorithm:
             facts["Algorytm"] = _ALGORITHM_NAMES.get(algorithm, algorithm)
-        facts["Dane"] = f"195 568 ogłoszeń sprzedaży (92 967 mieszkań) {_DATA_PERIOD}"
+        if rows and period:
+            facts["Ogłoszenia"] = f"{_group(rows)}, {period}"
         facts["Miasta"] = ", ".join(CITY_NAMES.values())
         st.html(_facts(facts))
         with st.container(key="limits"):
@@ -391,7 +487,7 @@ def main() -> None:
         "w jednym z 15 polskich miast.</p>"
     )
 
-    pending = st.session_state.get("pending", False)
+    pending = st.session_state.get("request") is not None
     form, side = st.columns([8, 5], gap="large")
     with form:
         payload, location, valid = _form()

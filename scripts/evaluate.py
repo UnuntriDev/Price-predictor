@@ -33,10 +33,13 @@ def main() -> int:
 
     try:
         cfg = compose_config(sys.argv[1:])
-        frame = PanderaListingValidator().validate(load_listings(raw_dir).collect())
+        frame = PanderaListingValidator().validate(load_listings(raw_dir))
         months = sorted(frame["snapshot_month"].unique())
         if len(months) <= _GAP_MONTHS + _TEST_MONTHS:
-            sys.stdout.write(f"[evaluate] need more than 4 monthly snapshots under {raw_dir}\n")
+            sys.stdout.write(
+                f"[evaluate] need more than {_GAP_MONTHS + _TEST_MONTHS} monthly snapshots "
+                f"under {raw_dir}\n"
+            )
             return 2
         last_train = months[-_GAP_MONTHS - _TEST_MONTHS - 1]
         first_test = months[-_TEST_MONTHS]

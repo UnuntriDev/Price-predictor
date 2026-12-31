@@ -79,7 +79,9 @@ class PriceFeaturePipeline:
         # The dataset has no floor 0: the share of listings without a floor
         # falls with the height of the building, as a ground floor would. A 0
         # from a caller is therefore treated as the data records it, as missing.
-        frame = frame.with_columns(pl.when(pl.col("floor") >= 1).then(pl.col("floor")))
+        # Cast first: a request without a floor arrives as an all-null text column.
+        floor = pl.col("floor").cast(pl.Float64)
+        frame = frame.with_columns(pl.when(floor >= 1).then(floor).alias("floor"))
         return frame.with_columns(
             *[pl.col(col).cast(pl.Float64).fill_null(self._medians[col]) for col in _NUMERIC],
             *[pl.col(col).cast(pl.Utf8).fill_null(_MISSING) for col in CATEGORICAL_COLUMNS],

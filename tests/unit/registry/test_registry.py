@@ -6,7 +6,12 @@ cover what needs no MLflow backend.
 
 from __future__ import annotations
 
+import runpy
+import sys
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from price_predictor.config.settings import MLflowSettings
 from price_predictor.domain import ModelStage, ModelVersion
@@ -90,3 +95,29 @@ def test_load_model_configures_global_mlflow_uris(monkeypatch) -> None:
         ("registry", "http://registry"),
         ("load", "models:/price-predictor/7"),
     ]
+
+
+@pytest.mark.parametrize(("typed", "exit_code"), [("03", 0), ("three", 2), ("²", 2)])
+def test_promote_script_reads_the_version_as_a_number(
+    typed: str, exit_code: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The registry answers "3", so "03" once looked like a promotion that lost a race.
+    served = SimpleNamespace(
+        name="price-predictor",
+        version=3,
+        current_stage="Production",
+        run_id="abc123",
+        creation_timestamp=1_700_000_000_000,
+    )
+    client = SimpleNamespace(
+        transition_model_version_stage=lambda **_: served,
+        get_latest_versions=lambda *_, **__: [served],
+        get_model_version=lambda *_: served,
+    )
+    monkeypatch.setattr("price_predictor.registry.mlflow_registry.MlflowClient", lambda **_: client)
+    monkeypatch.setattr("price_predictor.config.configure_logging", lambda _: None)
+    monkeypatch.setattr(sys, "argv", ["promote.py", typed])
+    script = Path(__file__).parents[3] / "scripts" / "promote.py"
+    with pytest.raises(SystemExit) as stop:
+        runpy.run_path(str(script), run_name="__main__")
+    assert stop.value.code == exit_code

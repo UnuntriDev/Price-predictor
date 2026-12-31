@@ -10,7 +10,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
-from threading import Lock, Thread
+from threading import Lock, Semaphore, Thread
 from typing import Any
 
 import polars as pl
@@ -29,6 +29,10 @@ from price_predictor.registry.ports import ModelRegistry
 from price_predictor.serving.schemas import ModelInfo
 
 _log = get_logger(__name__)
+
+# A quarter of the server's 40 worker threads. If every request waited for a
+# loading model, the next ones would queue for a thread, past their own timeout.
+_MAX_WAITING = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +58,7 @@ class ModelBackedPredictor:
         self._loaded: _Loaded | None = None
         self._loading: Future[_Loaded] | None = None
         self._lock = Lock()
+        self._waiting = Semaphore(_MAX_WAITING)
 
     def _load(self, result: Future[_Loaded]) -> None:
         try:
@@ -84,8 +89,9 @@ class ModelBackedPredictor:
         if self._loaded is not None:
             return self._loaded
         loading = self._start_loading()
+        may_wait = self._waiting.acquire(blocking=False)
         try:
-            return loading.result(timeout=self._load_timeout)
+            return loading.result(timeout=self._load_timeout if may_wait else 0)
         except Exception as exc:
             target = f"'{self._model_name}'@{self._stage}"
             if loading.done():
@@ -93,17 +99,25 @@ class ModelBackedPredictor:
             else:
                 msg = f"{target} is still loading, try again in a moment"
             raise ModelNotLoadedError(msg) from exc
+        finally:
+            if may_wait:
+                self._waiting.release()
 
     def describe_model(self) -> ModelInfo:
         """Read state for ``/health`` (never raises)."""
         version = self._loaded.version if self._loaded is not None else None
+        params = version.params if version else {}
         return ModelInfo(
             name=self._model_name,
             version=version.version if version else "",
             stage=self._stage,
             loaded=version is not None,
             metrics=version.metrics if version else {},
-            algorithm=version.params.get("algorithm") if version else None,
+            algorithm=params.get("algorithm"),
+            # Tags can be edited by hand in the registry; a bad one is not shown.
+            rows=int(params["rows"]) if params.get("rows", "").isdecimal() else None,
+            first_month=params.get("first_month"),
+            last_month=params.get("last_month"),
         )
 
     def warmup(self) -> None:

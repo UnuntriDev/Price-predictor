@@ -15,7 +15,7 @@ _FIXTURES = Path(__file__).parent.parent / "data" / "kaggle" / "fixtures"
 
 
 def _frame() -> pl.DataFrame:
-    return load_listings(_FIXTURES).collect()
+    return load_listings(_FIXTURES)
 
 
 def test_transform_before_fit_raises() -> None:

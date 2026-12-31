@@ -14,31 +14,42 @@ deployment.
 
 ## Results
 
-| | MAE | RMSE | MAPE | R² |
-|---|---:|---:|---:|---:|
-| Model (XGBoost) | **91,228 PLN** | 141,267 PLN | 11.3% | **0.878** |
-| Baseline | 150,713 PLN | 220,090 PLN | 18.7% | 0.705 |
+| | MAE | RMSE | MAPE | R² | Interval covers |
+|---|---:|---:|---:|---:|---:|
+| XGBoost, complete data | **91,228 PLN** | 141,267 PLN | 11.3% | **0.878** | 89.4% |
+| XGBoost, only the form's fields | **103,572 PLN** | 156,498 PLN | 13.1% | **0.851** | 85.7% |
+| Baseline | 150,713 PLN | 220,090 PLN | 18.6% | 0.705 | – |
 
-`make train` prints both rows. The baseline is the median price per m² in
-the city times the area. LightGBM and CatBoost score 88,877 and 89,310
-PLN. The median price in the data is 699,000 PLN.
+All three are measured on the same 46,408 test rows. The baseline is the
+median price per m² in the city times the area. The median price is
+699,000 PLN.
 
-The data has 195,568 rows but only 92,967 different listings: a listing
-appears in several monthly snapshots, and a flat is often listed again
-under a new id. Train, calibration and test sets are therefore split by
-building, so listings that share coordinates stay together (about
-60/20/20). The set is a hash of the building, so new months of data do
-not move earlier listings between sets. Two earlier splits were too
-kind. Split by row, the first model reported an MAE of 82,005 PLN, with
-63% of its test rows being apartments it had already seen. Split by
-listing, the current model reported 85,384 PLN, because re-listed flats
-were on both sides.
+The web form does not ask for the condition, the building material and
+the distances to seven kinds of amenities. The second row leaves them
+out, so it is closer to what the form gives. It still assumes the exact
+distance to the centre and the exact number of amenities nearby. In a
+simulation with that number left at the form's default of 20, the MAE is
+about 112,000 PLN and the interval covers 83.3%.
+
+XGBoost is the default by choice, not because it scores best. With
+complete data LightGBM has an MAE of 88,877 PLN (2.6% lower) and CatBoost
+89,310 PLN. With only the form's fields the three are within 1%: XGBoost
+103,572 PLN, LightGBM 103,668 PLN and CatBoost 102,850 PLN. The
+parameters of none of them were tuned.
+
+The data has 195,568 rows but only 92,967 different listings, because a
+listing appears in several monthly snapshots. Listings linked by an id or
+by coordinates stay together in the train, calibration or test set (57, 19
+and 24% of the rows), as [ADR 0014](docs/decisions/0014-kaggle-dataset-primary-source.md)
+explains. Resampling whole groups of linked listings gives a 95% range of
+83,800 to 99,200 PLN for the MAE on complete data.
 
 ### Limits
 
-- **The interval is wide:** ±23.0% of the estimated price. It covers 89.4%
-  of test prices, but only 81.1% for the most expensive tenth of the
-  estimates.
+- **The interval is wide:** ±23.0% of the estimated price. For the most
+  expensive tenth of the estimates it covers only 81.1% of test prices,
+  and 75.8% with the form's fields. By city, on complete data, it covers
+  from 84.1% (Katowice) to 95.8% (Radom).
 - **The data ends in June 2024.** `make evaluate` fits the model on the
   months up to February 2024 and scores May and June: the MAE is 97,062
   PLN and the estimates are 40,000 PLN too low on average. Fitted on all
@@ -64,29 +75,37 @@ flowchart LR
 
 1. `make data` downloads the
    [Kaggle dataset](https://www.kaggle.com/datasets/krzysztofjamroz/apartment-prices-in-poland).
-   The checksum of the version used here is in `data/raw.dvc`. If Kaggle
-   has changed the files, `git diff data/raw.dvc` shows it after the
-   download.
+   If its files are not the ones used here, `git diff data/raw.dvc` shows
+   a new checksum afterwards.
 2. `make train` validates the rows, fits the model on the log of the
    price from 24 features of the listing and the snapshot month,
    calibrates the interval on a separate set and registers the result as
-   one artifact, with its parameters and test metrics. It also scores the
-   model now in production on the same test listings and advises
-   promotion only if the new one is at least 1% better.
+   one artifact, with its parameters and test metrics. It ends with
+   `advice: promote` or `advice: hold`.
 3. `make promote` decides which version the API serves. A person runs it.
 4. The API loads that version in the background when it starts.
-   `/predict` returns the price and interval, `/health` the model
-   version and its test metrics, `/metrics` request counts and latency.
-   `/ready` answers 503 until the model is loaded, for a load balancer.
+   - `/predict` returns the price and interval. It answers 422 if the
+     floor is above the number of floors in the building; the floor can be
+     left out. While the model loads it can answer 503 with `Retry-After`.
+   - `/health` returns the model version, its test metrics and the size
+     and months of its data. `/ready` answers 503 until the model is
+     loaded. `/metrics` returns request counts and latency.
 
-`make drift` compares the listings that first appear in the latest month
-with those first seen earlier and writes an Evidently report. It exits
-with 1 when a feature or the price drifted, so a scheduler can alert on
-it. Nothing runs it on a schedule here, and the demo does not store
-requests to compare against. For June 2024 it flags the price: the
-median of the new listings is 6.6% higher (725,000 against 680,000 PLN).
-None of the 24 features crosses its threshold (KS 0.1, PSI 0.2, or 10
-points more or fewer missing values).
+**Promotion advice.** It compares the new version with the served one on
+recent test rows, with only the form's fields. It says promote if the new
+one is more than 1% better or nothing is served yet, otherwise hold. A
+gain just over 1% can still be chance, and a client that sends all fields
+may gain from a version the advice holds back. The rules are in
+[ADR 0010](docs/decisions/0010-manual-promotion-with-auto-recommendation.md).
+
+**Drift.** `make drift` compares the listings that first appear in the
+latest month with those of the three months before it, and writes an
+Evidently report. Nothing runs it on a schedule here, and the demo does
+not store requests to compare against. The check exits with 1 on drift
+and with 2 when it cannot run. GNU make returns 2 for both, so a
+scheduler should call `python -m price_predictor.monitoring.job`
+directly. The thresholds and what they miss are in
+[ADR 0012](docs/decisions/0012-statistical-drift-gate-evidently-for-reports.md).
 
 ## Run it locally
 
@@ -103,17 +122,15 @@ make serve                # API on http://localhost:8000
 make ui                   # form on http://localhost:7860, in a second terminal
 ```
 
-Models go to a local SQLite registry. To try another algorithm, run
-`uv run python scripts/train.py model=lightgbm` (or `catboost`). To roll
-back, promote the older version and restart the API.
+Models go to a local SQLite registry. `make train` fits XGBoost. For
+another algorithm, run `uv run python scripts/train.py model=lightgbm`
+(or `catboost`). To roll back, promote the older version and restart the API.
 
 **With Docker.** `make up` starts the API, the form, MLflow on Postgres,
-MinIO, Prometheus and Grafana. Prometheus has four alert rules (API
-down, model not loaded, more than 5% of requests failing, p95 latency
-above 1 s) and Grafana one dashboard for the same figures. There is no
-Alertmanager, so a firing alert shows in Prometheus and notifies nobody.
-`make down` stops the stack and keeps its volumes. Training runs on the
-host, so point it at that MLflow:
+MinIO, Prometheus with four alert rules, and Grafana with one dashboard.
+There is no Alertmanager, so a firing alert notifies nobody. `make down`
+stops the stack and keeps its volumes. Training runs on the host, so
+point it at that MLflow:
 
 ```bash
 make up
@@ -123,23 +140,15 @@ make promote VERSION=1
 ```
 
 **Checks.** `make check` runs Ruff, mypy in strict mode, the tests
-(coverage must stay at 90%) and the pre-commit hooks. CI runs the same,
-builds all four Docker images and starts each one to see that it
-answers. A weekly job runs pip-audit on the locked dependencies, and
-Dependabot proposes updates.
+(coverage must stay at 90%) and the pre-commit hooks. CI also builds and
+starts all four Docker images. A weekly job audits the dependencies.
 
 ## Deployment
 
 The demo is one Docker image on Hugging Face Spaces: Streamlit is public,
-FastAPI is internal, and supervisord runs both. The image contains no
-model. It downloads the promoted version from the MLflow registry on
-DagsHub, so a restart is enough to serve a new model. The form shows
-the metrics stored with that version in the registry.
-
-In the images the API logs one JSON object per line, including the
-lines of uvicorn and MLflow. Every request gets an id, taken from
-`X-Request-ID` or generated, which is in its log lines and its response.
-Streamlit and supervisord still write plain text.
+FastAPI is internal. The image contains no model. It downloads the
+promoted version from the MLflow registry on DagsHub, so a restart is
+enough to serve a new model.
 
 The API has no login, rate limit or request-size limit of its own, and
 it serves `/docs` and `/metrics` on the same port. In the demo and in
@@ -148,9 +157,20 @@ To expose it, put a gateway in front that terminates TLS, checks an API
 key, limits the rate and the body size (a request is under 1 KB) and
 forwards only `POST /predict`.
 
-A `v*` tag or a manual run of `deploy-spaces.yml` rebuilds the Space,
-after CI passes on the same commit. A tag also publishes the API and
-form images to the GitHub container registry.
+To release, raise the version in `pyproject.toml`, run `uv lock`, and
+push a tag that is `v` plus that version; the workflow
+`deploy-spaces.yml` stops if the two differ. After CI passes, it checks
+that the demo image loads the production model and answers a request,
+updates the Space, and publishes the API and form images to the GitHub
+container registry. A manual run updates the Space only.
+
+The Space needs the repository secrets `HF_TOKEN` and `HF_SPACE_ID`;
+without them it is not updated. In the Space's own settings, set the
+variable `PP_MLFLOW__TRACKING_URI` to the registry: without it the demo
+starts but has no model, and the workflow does not notice. The secrets
+for another MLflow registry are optional and listed, with the details of
+the check, in
+[ADR 0011](docs/decisions/0011-hf-space-pulls-model-from-registry.md).
 
 ## Code
 
@@ -168,9 +188,9 @@ scripts/                train.py, evaluate.py, promote.py
 docs/decisions/         why it is built this way
 ```
 
-[Decision records](docs/decisions/README.md) explain the main choices,
-such as why the project uses a Kaggle dataset instead of scraping.
+[Decision records](docs/decisions/README.md) explain the main choices.
 
 ## License
 
-[MIT](LICENSE)
+The code is under the [MIT licence](LICENSE). The Kaggle dataset has its
+own licence; check it before any commercial use.

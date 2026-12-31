@@ -15,7 +15,7 @@ _FIXTURES = Path(__file__).parent.parent / "data" / "kaggle" / "fixtures"
 
 
 def _valid_frame() -> pl.DataFrame:
-    return load_listings(_FIXTURES).collect()
+    return load_listings(_FIXTURES)
 
 
 def test_current_kaggle_property_type_passes() -> None:

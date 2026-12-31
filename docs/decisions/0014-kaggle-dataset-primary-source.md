@@ -36,8 +36,14 @@ snapshot month (a request is priced at the latest one):
   type in 22%, floor in 18% and build year in about 16%.
 - The same listing appears in several months, and the same flat under
   several ids: 56% of rows share their coordinates with another id.
-  Training, calibration and test sets are split by building, which here
-  means listings connected by an id or by coordinates.
+  Training, calibration and test sets are therefore split by groups of
+  listings connected by an id or by coordinates. A group is not always
+  one building: the largest in the test set has 2,078 listings at 49
+  places in Warsaw, 10% of the test rows.
+- Two simpler splits were too kind. Split by row, the first model reported
+  an MAE of 82,005 PLN, with 63% of its test rows being apartments it had
+  already seen. Split by listing, the XGBoost model reported 85,384 PLN
+  instead of 91,228, because re-listed flats were on both sides.
 - Coordinates are not model inputs. The API still accepts `latitude` and
   `longitude`, marked as deprecated, and ignores them.
 - `centreDistance` is measured from one point per city, up to 2.5 km
