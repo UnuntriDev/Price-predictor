@@ -22,5 +22,6 @@ def get_app() -> FastAPI:
         registry,
         model_name=settings.api.model_name,
         stage=settings.api.model_stage,
+        load_timeout=settings.api.load_timeout_seconds,
     )
     return create_app(predictor)

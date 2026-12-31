@@ -25,6 +25,11 @@ class APISettings(BaseModel):
 
     model_name: str = "price-predictor"
     model_stage: ModelStage = ModelStage.PRODUCTION
+    # How long /predict waits for a model that is still loading before it
+    # answers 503. Below the form's 30 s timeout, so its users see the 503
+    # message. Behind a load balancer that checks /ready, 0 frees the
+    # worker thread at once.
+    load_timeout_seconds: float = Field(default=20.0, ge=0.0)
 
 
 class MonitoringSettings(BaseModel):

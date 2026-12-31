@@ -55,34 +55,6 @@ _BOOL_COLUMNS = (
     "has_storage",
 )
 
-_OUTPUT_ORDER = (
-    "id",
-    "city",
-    "property_type",
-    "square_meters",
-    "rooms",
-    "floor",
-    "floor_count",
-    "build_year",
-    "latitude",
-    "longitude",
-    "centre_distance_km",
-    "poi_count",
-    "school_distance_km",
-    "clinic_distance_km",
-    "post_office_distance_km",
-    "kindergarten_distance_km",
-    "restaurant_distance_km",
-    "college_distance_km",
-    "pharmacy_distance_km",
-    "ownership",
-    "building_material",
-    "condition",
-    *_BOOL_COLUMNS,
-    "price_pln",
-    "snapshot_month",
-)
-
 
 def _yes_no_to_bool(column: str) -> pl.Expr:
     return (
@@ -110,7 +82,7 @@ def load_listings(raw_dir: Path) -> pl.LazyFrame:
                 *[_yes_no_to_bool(col) for col in _BOOL_COLUMNS],
                 pl.lit(f"{year}-{month}").alias("snapshot_month"),
             )
-            .select(_OUTPUT_ORDER)
+            .select(*_RENAME.values(), "snapshot_month")
         )
         frames.append(lf)
 

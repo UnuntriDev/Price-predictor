@@ -2,6 +2,7 @@ name: Deploy to Hugging Face Spaces
 
 # Runs on v* tags or by hand, and only after CI passes on the same commit.
 # The deploy job is a no-op when the HF secrets are absent, e.g. in forks.
+# A v* tag also publishes the api and ui images to GHCR.
 
 on:
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.guard.outputs.skip != 'true'
         with:
           fetch-depth: 0
@@ -61,3 +62,43 @@ jobs:
           git add Dockerfile README.md
           git commit -m "ci: deploy ${GITHUB_SHA::7}" --allow-empty
           git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_ID}.git" HEAD:main
+
+  images:
+    needs: ci
+    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish the ${{ matrix.image }} image to GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [api, ui]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name (GHCR accepts lower case only)
+        id: name
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          push: true
+          tags: |
+            ${{ steps.name.outputs.ref }}:${{ github.ref_name }}
+            ${{ steps.name.outputs.ref }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}

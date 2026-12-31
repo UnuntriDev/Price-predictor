@@ -10,9 +10,6 @@ dist/
 .venv/
 venv/
 
-# uv
-uv.lock.bak
-
 # Tooling caches
 .ruff_cache/
 .mypy_cache/
@@ -25,11 +22,7 @@ coverage.xml
 mlruns/
 mlflow.db
 data/raw/
-data/interim/
-data/processed/
 artifacts/
-*.joblib
-*.onnx
 
 # DVC: ignore the local cache/tmp; the small *.dvc pointer files MUST be
 # committed (that's how DVC pins data to a commit).

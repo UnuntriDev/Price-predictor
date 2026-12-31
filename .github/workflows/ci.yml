@@ -14,16 +14,17 @@ concurrency:
 permissions:
   contents: read
 
+# Actions are pinned by commit; Dependabot moves the pins.
 jobs:
   quality:
     name: Lint, type-check, test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: "0.11.8"
           enable-cache: true
@@ -32,10 +33,12 @@ jobs:
       - name: Sync (frozen) environment
         run: uv sync --frozen
 
-      - name: Validate compose files
+      - name: Validate compose, Prometheus and alert files
         run: |
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.spaces.yml config -q
+          docker run --rm --entrypoint promtool -v "$PWD/docker:/etc/prometheus:ro" \
+            prom/prometheus:v3.0.0 check config /etc/prometheus/prometheus.yml
 
       - name: DVC config sanity
         run: |
@@ -49,34 +52,73 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Mypy (strict)
-        run: uv run mypy src/
+        run: uv run mypy src/ scripts/
 
-      - name: Pytest
-        run: uv run pytest
+      - name: Pytest (fails under the coverage floor in pyproject.toml)
+        run: uv run pytest --cov
 
       - name: Pre-commit (all files)
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
   docker:
-    name: Build ${{ matrix.image }} image
+    name: Build and start the ${{ matrix.image }} image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        image: [api, ui, spaces, mlflow]
+        include:
+          # `check` runs inside the started container. The tests run with the
+          # dev dependencies; this is the only place that proves the image
+          # itself has what it imports.
+          - image: api
+            check: "import urllib.request as u, xgboost, lightgbm, catboost; u.urlopen('http://127.0.0.1:8000/health')"
+          - image: ui
+            check: "import price_predictor.ui.streamlit_app"
+          - image: spaces
+            check: "import urllib.request as u, xgboost, lightgbm, catboost, price_predictor.ui.streamlit_app; u.urlopen('http://127.0.0.1:8000/health')"
+          - image: mlflow
+            check: "import mlflow, psycopg2"
+    env:
+      IMAGE: price-predictor-${{ matrix.image }}:ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build image (no push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: docker/${{ matrix.image }}.Dockerfile
           push: false
-          load: false
+          load: true
+          tags: ${{ env.IMAGE }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Start it and wait for its own health check
+        if: matrix.image != 'mlflow'
+        run: |
+          # No registry on purpose: the service must come up without a model.
+          docker run -d --name smoke --health-interval=2s \
+            -e PP_MLFLOW__TRACKING_URI=http://127.0.0.1:1 "$IMAGE"
+          for _ in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' smoke)" = healthy ] && break
+            sleep 2
+          done
+          if [ "$(docker inspect -f '{{.State.Health.Status}}' smoke)" != healthy ]; then
+            docker logs smoke
+            exit 1
+          fi
+
+      - name: Import what the image is for
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          if [ "${{ matrix.image }}" = mlflow ]; then
+            docker run --rm "$IMAGE" python -c "$CHECK"
+          else
+            docker exec smoke python -c "$CHECK" || { docker logs smoke; exit 1; }
+          fi

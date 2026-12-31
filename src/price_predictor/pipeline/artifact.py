@@ -1,7 +1,7 @@
 """Deployable model bundle: feature pipeline + estimator + interval.
 
 Cloudpickle-friendly so MLflow logs/loads it as one object. Accepts the
-raw request columns so serving stays oblivious to feature engineering.
+raw request columns and runs the feature pipeline itself.
 """
 
 from __future__ import annotations
@@ -40,10 +40,13 @@ class ConformalModel:
         return ratio * price
 
     def _features(self, raw: Any) -> Any:
-        frame = pl.from_pandas(raw[list(REQUEST_COLUMNS)])
+        # A request has no month and is priced at the latest one. Rows of a
+        # test set have theirs, and scoring must not move them in time.
+        month = [column for column in ("snapshot_month",) if column in raw.columns]
+        frame = pl.from_pandas(raw[[*REQUEST_COLUMNS, *month]])
         return self._feature_pipeline.transform(frame).to_pandas()
 
     def predict(self, raw: Any) -> npt.NDArray[Any]:
-        """Point predictions (PLN) for a pandas frame of REQUEST_COLUMNS."""
+        """Point predictions (PLN) for a pandas frame that has REQUEST_COLUMNS."""
         predictions: npt.NDArray[Any] = self._estimator.predict(self._features(raw))
         return predictions

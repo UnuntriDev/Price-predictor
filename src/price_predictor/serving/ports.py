@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from price_predictor.domain import PredictionRequest, PredictionResult
 
 
-@runtime_checkable
 class PredictorService(Protocol):
     """Turns a validated request into a price estimate."""
 

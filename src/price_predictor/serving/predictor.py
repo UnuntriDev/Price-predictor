@@ -19,23 +19,22 @@ from price_predictor.config import get_logger
 from price_predictor.domain import (
     ModelNotLoadedError,
     ModelStage,
+    ModelVersion,
     PredictionRequest,
     PredictionResult,
 )
 from price_predictor.features import FEATURE_COLUMNS
+from price_predictor.monitoring.metrics import MODEL_INFO
 from price_predictor.registry.ports import ModelRegistry
 from price_predictor.serving.schemas import ModelInfo
 
 _log = get_logger(__name__)
 
-# Below the UI's 30 s request timeout, so users see the 503 message.
-_LOAD_TIMEOUT_SECONDS = 20.0
-
 
 @dataclass(frozen=True, slots=True)
 class _Loaded:
     model: Any
-    version: str
+    version: ModelVersion
 
 
 class ModelBackedPredictor:
@@ -46,7 +45,7 @@ class ModelBackedPredictor:
         registry: ModelRegistry,
         model_name: str,
         stage: ModelStage = ModelStage.PRODUCTION,
-        load_timeout: float = _LOAD_TIMEOUT_SECONDS,
+        load_timeout: float = 20.0,
     ) -> None:
         self._registry = registry
         self._model_name = model_name
@@ -58,14 +57,17 @@ class ModelBackedPredictor:
 
     def _load(self, result: Future[_Loaded]) -> None:
         try:
-            model = self._registry.load_model(self._model_name, self._stage)
-            version = self._registry.get_version(self._model_name, self._stage).version
+            # One lookup, then that exact version: a promotion landing in
+            # between must not relabel the model that was loaded.
+            version = self._registry.get_version(self._model_name, self._stage)
+            model = self._registry.load_model(self._model_name, version.version)
         except Exception as exc:
             _log.warning("model.load_failed", name=self._model_name, error=str(exc))
             result.set_exception(exc)
             return
         self._loaded = _Loaded(model=model, version=version)
-        _log.info("model.loaded", name=self._model_name, version=version)
+        MODEL_INFO.labels(version=version.version).set(1)
+        _log.info("model.loaded", name=self._model_name, version=version.version)
         result.set_result(self._loaded)
 
     def _start_loading(self) -> Future[_Loaded]:
@@ -94,11 +96,14 @@ class ModelBackedPredictor:
 
     def describe_model(self) -> ModelInfo:
         """Read state for ``/health`` (never raises)."""
+        version = self._loaded.version if self._loaded is not None else None
         return ModelInfo(
             name=self._model_name,
-            version=self._loaded.version if self._loaded is not None else "",
+            version=version.version if version else "",
             stage=self._stage,
-            loaded=self._loaded is not None,
+            loaded=version is not None,
+            metrics=version.metrics if version else {},
+            algorithm=version.params.get("algorithm") if version else None,
         )
 
     def warmup(self) -> None:
@@ -126,6 +131,6 @@ class ModelBackedPredictor:
             interval_low=max(low, 0) if low is not None else None,
             interval_high=high,
             model_name=self._model_name,
-            model_version=loaded.version,
+            model_version=loaded.version.version,
             predicted_at=datetime.now(UTC),
         )

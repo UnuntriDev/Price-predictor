@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from price_predictor.domain import MonitoringError
-from price_predictor.monitoring import EvidentlyReportGenerator
+from price_predictor.monitoring.evidently_report import EvidentlyReportGenerator
 
 
 def _frame(loc: float, seed: int) -> pl.DataFrame:

@@ -14,6 +14,9 @@ class ModelInfo(BaseModel):
     version: str
     stage: ModelStage
     loaded: bool
+    # From the registry, so the form shows the figures of this very version.
+    metrics: dict[str, float] = {}
+    algorithm: str | None = None
 
 
 class HealthResponse(BaseModel):

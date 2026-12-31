@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -13,92 +14,33 @@ from typing import Any
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from price_predictor.ui import main, streamlit_app
+from price_predictor.ui import streamlit_app
 from price_predictor.ui.locations import (
-    CITY_CENTRES,
     DISTRICT_CENTRE,
     DISTRICT_OTHER,
-    _resolve_location,
     resolve_from_choice,
 )
 from price_predictor.ui.streamlit_app import _floor_error, _margin_percent, _marker_position
 
 
-def test_main_is_callable() -> None:
-    assert callable(main)
+def test_centre_is_zero_kilometres_from_itself() -> None:
+    assert resolve_from_choice("warszawa", DISTRICT_CENTRE).centre_distance_km == 0.0
 
 
-def test_resolve_location_matches_known_district() -> None:
-    location = _resolve_location("warszawa", "Mokotów, okolice metra")
-
-    assert location.matched is True
+def test_district_is_measured_from_the_centre_the_data_uses() -> None:
+    # 4.3 km south and 2.1 km east of the point the dataset measures from.
+    location = resolve_from_choice("warszawa", "Mokotów")
     assert location.label == "Mokotów"
-    assert (location.latitude, location.longitude) != CITY_CENTRES["warszawa"]
-    assert location.centre_distance_km > 0
+    assert location.centre_distance_km == pytest.approx(4.8, abs=0.1)
 
 
-def test_resolve_location_matches_accents_inside_address() -> None:
-    location = _resolve_location("lodz", "ul. Piotrkowska 100, Śródmieście")
-
-    assert location.matched is True
-    assert location.label == "Śródmieście"
+def test_other_location_is_the_distance_the_user_gave() -> None:
+    assert resolve_from_choice("krakow", DISTRICT_OTHER, 7.5).centre_distance_km == 7.5
 
 
-def test_resolve_location_falls_back_to_city_centre_for_unknown_text() -> None:
-    location = _resolve_location("gdansk", "nieznane osiedle testowe")
-
-    assert location.matched is False
-    assert location.label == "Gdańsk centrum"
-    assert (location.latitude, location.longitude) == CITY_CENTRES["gdansk"]
-    assert location.centre_distance_km == 0.0
-
-
-def testresolve_from_choice_centre_sentinel_uses_city_centre() -> None:
-    location = resolve_from_choice("warszawa", DISTRICT_CENTRE, "")
-
-    assert location.matched is True
-    assert (location.latitude, location.longitude) == CITY_CENTRES["warszawa"]
-    assert location.centre_distance_km == 0.0
-    assert "centrum" in location.label.lower()
-
-
-def testresolve_from_choice_named_district_picks_district_coords() -> None:
-    location = resolve_from_choice("warszawa", "Ursynów", "")
-
-    assert location.matched is True
-    assert location.label == "Ursynów"
-    assert (location.latitude, location.longitude) != CITY_CENTRES["warszawa"]
-    assert location.centre_distance_km > 0
-
-
-def testresolve_from_choice_other_with_hint_falls_back_to_fuzzy_match() -> None:
-    location = resolve_from_choice("krakow", DISTRICT_OTHER, "Kazimierz, blisko Wisły")
-
-    assert location.matched is True
-    assert location.label == "Kazimierz"
-
-
-def testresolve_from_choice_other_with_unknown_hint_flags_unmatched() -> None:
-    location = resolve_from_choice("krakow", DISTRICT_OTHER, "zupełnie nieznany adres")
-
-    assert location.matched is False
-    assert (location.latitude, location.longitude) == CITY_CENTRES["krakow"]
-
-
-def testresolve_from_choice_unknown_district_raises() -> None:
-    # Programmer error: the UI builds the dropdown from DISTRICTS, so a
-    # label not present in the city's list should surface loudly, not
-    # silently degrade to the city centre.
+def test_resolve_from_choice_unknown_district_raises() -> None:
     with pytest.raises(ValueError, match="unknown district"):
-        resolve_from_choice("warszawa", "Atlantyda", "")
-
-
-def testresolve_from_choice_other_without_hint_uses_centre_silently() -> None:
-    location = resolve_from_choice("gdansk", DISTRICT_OTHER, "")
-
-    # No hint => no warning => matched stays True (= "user accepts centre").
-    assert location.matched is True
-    assert (location.latitude, location.longitude) == CITY_CENTRES["gdansk"]
+        resolve_from_choice("warszawa", "Atlantyda")
 
 
 def test_margin_is_right_when_the_low_end_is_cut_at_zero() -> None:
@@ -120,12 +62,16 @@ class _Api:
 
     def __init__(self) -> None:
         self.status = 200
+        self.health: dict[str, Any] = {}
+        self.failure: Exception | None = None
         self.payloads: list[dict[str, Any]] = []
 
     def __call__(self, request: Any, timeout: float) -> BytesIO:
         if isinstance(request, str):
-            return BytesIO(b"{}")
+            return BytesIO(json.dumps(self.health).encode())
         self.payloads.append(json.loads(request.data))
+        if self.failure is not None:
+            raise self.failure
         if self.status != 200:
             raise urllib.error.HTTPError(request.full_url, self.status, "", Message(), None)
         return BytesIO(b'{"predicted_price": 847123, "interval_low": 1, "interval_high": 900000}')
@@ -177,3 +123,44 @@ def test_changing_the_form_keeps_the_old_result_until_asked(api: _Api) -> None:
     app.button(key="submit").click().run()
     assert app.session_state["outcome"]["payload"]["square_meters"] == 80.0
     assert not any("wcześniej wysłanych" in caption.value for caption in app.caption)
+
+
+def test_dropped_connection_shows_an_error_and_unlocks_the_form(api: _Api) -> None:
+    api.failure = http.client.RemoteDisconnected("Remote end closed connection without response")
+    app = _open_form()
+    app.button(key="submit").click().run()
+    assert not app.exception
+    assert len(app.error) == 1
+    assert not app.button(key="submit").disabled
+
+
+def test_model_section_shows_the_figures_of_the_version_being_served(api: _Api) -> None:
+    api.health = {
+        "model_info": {
+            "name": "price-predictor",
+            "version": "7",
+            "stage": "production",
+            "loaded": True,
+            "algorithm": "lightgbm",
+            "metrics": {"mae": 85_384.26, "r2": 0.8928, "interval_coverage": 0.8987},
+        }
+    }
+    streamlit_app._fetch_health.clear()
+    app = _open_form()
+    assert {metric.label: metric.value for metric in app.metric} == {
+        "MAE": "85\u00a0384\u00a0zł",
+        "R²": "0,893",
+        "Pokrycie przedziału": "89,9%",
+    }
+    assert any("LightGBM" in block.proto.body for block in app.get("html"))
+
+
+def test_place_off_the_list_is_priced_at_the_distance_given(api: _Api) -> None:
+    # It used to be priced as the city centre, whatever address was typed.
+    app = _open_form()
+    next(box for box in app.selectbox if box.label == "Dzielnica").set_value(DISTRICT_OTHER).run()
+    distance = next(f for f in app.number_input if f.label == "Odległość od centrum (km)")
+    distance.set_value(7.5).run()
+    app.button(key="submit").click().run()
+    assert api.payloads[-1]["centre_distance_km"] == 7.5
+    assert "latitude" not in api.payloads[-1]

@@ -7,6 +7,7 @@ domain enums. Colours are in ``.streamlit/config.toml`` and ``style.css``.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.error
@@ -49,22 +50,18 @@ _AMENITIES: dict[str, str] = {
 
 _DATA_PERIOD = "od sierpnia 2023 do czerwca 2024"
 
-# Test-set results of the registered versions, from the README. /health has
-# no metrics, so a version missing here gets a link to the registry instead.
-# Each metric is a value and a tooltip.
-_METRICS: dict[str, dict[str, tuple[str, str]]] = {
-    "4": {
-        "MAE": ("92 139 zł", "Średni błąd: o tyle przeciętnie wycena mija się z ceną ofertową."),
-        "RMSE": ("141 526 zł", "Błąd, w którym duże pomyłki liczą się mocniej niż małe."),
-        "R²": ("0,880", "Jaką część różnic w cenach wyjaśnia model. Najlepszy wynik to 1."),
-        "Pokrycie przedziału": (
-            "89,7%",
-            "Tyle cen w danych testowych zmieściło się w przedziale. Dla najdroższej "
-            "dziesiątej części mieszkań było to 84%.",
-        ),
-    },
+# How the figures that /health passes on from the registry are shown:
+# label, tooltip. A version registered without one simply shows fewer.
+_METRIC_VIEWS: dict[str, tuple[str, str]] = {
+    "mae": ("MAE", "Średni błąd: o tyle przeciętnie wycena mija się z ceną ofertową."),
+    "rmse": ("RMSE", "Błąd, w którym duże pomyłki liczą się mocniej niż małe."),
+    "r2": ("R²", "Jaką część różnic w cenach wyjaśnia model. Najlepszy wynik to 1."),
+    "interval_coverage": (
+        "Pokrycie przedziału",
+        "Tyle cen w danych testowych zmieściło się w przedziale.",
+    ),
 }
-_ALGORITHMS = {"4": "XGBoost"}
+_ALGORITHM_NAMES = {"xgboost": "XGBoost", "lightgbm": "LightGBM", "catboost": "CatBoost"}
 _REGISTRY_URL = "https://dagshub.com/UnuntriDev/Price-predictor.mlflow"
 _REPO_URL = "https://github.com/UnuntriDev/Price-predictor"
 
@@ -83,13 +80,17 @@ def _call_predict(payload: dict[str, Any]) -> dict[str, Any]:
 
 # Streamlit re-runs the script top-to-bottom on every widget change;
 # the cache avoids a fresh localhost roundtrip per keystroke.
+# A dropped connection or a non-JSON answer is not a URLError.
+_REQUEST_ERRORS = (OSError, http.client.HTTPException, ValueError)
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def _fetch_health() -> dict[str, Any] | None:
     try:
         with urllib.request.urlopen(f"{API_URL}/health", timeout=_TIMEOUT) as resp:
             body: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
             return body
-    except (urllib.error.URLError, TimeoutError, ValueError):
+    except _REQUEST_ERRORS:
         return None
 
 
@@ -117,6 +118,16 @@ def _group(value: float) -> str:
 def _fmt_price(value: float) -> str:
     """Rounded to 1,000 PLN: more digits would suggest precision the model lacks."""
     return f"{_group(round(value, -3))}\u00a0zł"
+
+
+def _fmt_percent(share: float) -> str:
+    return f"{share * 100:.1f}%".replace(".", ",")
+
+
+def _fmt_metric(name: str, value: float) -> str:
+    if name in ("mae", "rmse"):
+        return f"{_group(value)}\u00a0zł"
+    return _fmt_percent(value) if name == "interval_coverage" else f"{value:.3f}".replace(".", ",")
 
 
 def _fmt_rooms(rooms: int) -> str:
@@ -167,24 +178,24 @@ def _location_section() -> tuple[str, LocationResolution]:
         left, right = st.columns(2)
         city = left.selectbox("Miasto", list(CITY_NAMES), format_func=CITY_NAMES.__getitem__)
         districts = [place.label for place in DISTRICTS[city]]
-        special = {DISTRICT_CENTRE: "Centrum miasta", DISTRICT_OTHER: "Inna (wpiszę adres)"}
+        special = {DISTRICT_CENTRE: "Centrum miasta", DISTRICT_OTHER: "Inna (podam odległość)"}
         district = right.selectbox(
             "Dzielnica",
             [DISTRICT_CENTRE, *districts, DISTRICT_OTHER],
             format_func=lambda value: special.get(value, value),
             help="Służy do wyliczenia odległości od centrum. Sama nazwa nie wpływa na cenę.",
         )
-        other = district == DISTRICT_OTHER
-        address = ""
-        if other:
-            address = st.text_input(
-                "Adres (opcjonalnie)",
-                placeholder=f"np. {districts[1]}, ul. Ogrodowa 5",
-                help="Szukamy w nim nazwy dzielnicy z listy. Samej ulicy nie rozpoznamy.",
+        distance = 0.0
+        if district == DISTRICT_OTHER:
+            distance = st.number_input(
+                "Odległość od centrum (km)",
+                0.0,
+                17.0,
+                4.0,
+                step=0.5,
+                help="W linii prostej. W połowie ogłoszeń to od 2 do 6 km.",
             )
-        location = resolve_from_choice(city, district, address)
-        if other and not location.matched:
-            st.caption(":orange[Nie znamy tego miejsca. Do wyceny przyjmiemy centrum miasta.]")
+        location = resolve_from_choice(city, district, distance)
     return city, location
 
 
@@ -198,7 +209,14 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
         square_meters = left.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
         rooms = right.number_input("Liczba pokoi", 1, 10, 3, step=1)
         left, right = st.columns(2)
-        floor = left.number_input("Piętro", 0, 30, 2, step=1, help="Parter to 0.")
+        floor = left.number_input(
+            "Piętro",
+            0,
+            30,
+            2,
+            step=1,
+            help="Parter to 0. Dane nie odróżniają parteru, więc liczymy go jak typowe piętro.",
+        )
         ownership = right.selectbox(
             "Forma własności", list(_OWNERSHIP), format_func=_OWNERSHIP.__getitem__
         )
@@ -242,8 +260,6 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
         "floor": int(floor),
         "floor_count": int(floor_count),
         "build_year": int(build_year),
-        "latitude": location.latitude,
-        "longitude": location.longitude,
         "centre_distance_km": location.centre_distance_km,
         "poi_count": int(poi_count),
         "ownership": ownership,
@@ -260,6 +276,8 @@ def _start_prediction() -> None:
 
 def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
     """Call the API once and keep the outcome for the next run of the script."""
+    # First, so that no failure below can leave the button disabled.
+    st.session_state["pending"] = False
     outcome: dict[str, Any]
     try:
         outcome = {
@@ -267,10 +285,9 @@ def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
             "summary": _summary(payload, location),
             "result": _call_predict(payload),
         }
-    except (urllib.error.URLError, TimeoutError) as exc:
+    except _REQUEST_ERRORS as exc:
         outcome = {"error": _error_message(exc)}
     st.session_state["outcome"] = outcome
-    st.session_state["pending"] = False
 
 
 def _interval_chart(price: int, low: int, high: int) -> str:
@@ -324,14 +341,24 @@ def _about_model() -> None:
     if not version:
         _fetch_health.clear()  # Check again on the next run, not in 30 seconds.
 
+    metrics: dict[str, float] = info.get("metrics") or {}
+    algorithm = info.get("algorithm")
     with st.expander("O modelu"):
-        if version in _METRICS:
+        shown = [name for name in _METRIC_VIEWS if name in metrics]
+        if shown:
             with st.container(horizontal=True):
-                for name, (value, meaning) in _METRICS[version].items():
-                    st.metric(name, value, help=meaning, width=140)
+                for name in shown:
+                    label, meaning = _METRIC_VIEWS[name]
+                    dearest = metrics.get("interval_coverage_top_decile")
+                    if name == "interval_coverage" and dearest is not None:
+                        meaning += (
+                            f" Dla najdroższej dziesiątej części wycen było to "
+                            f"{_fmt_percent(dearest)}."
+                        )
+                    st.metric(label, _fmt_metric(name, metrics[name]), help=meaning, width=140)
         facts = {"Model": f"{info['name']} v{version}, {status}" if version else status}
-        if version in _ALGORITHMS:
-            facts["Algorytm"] = _ALGORITHMS[version]
+        if algorithm:
+            facts["Algorytm"] = _ALGORITHM_NAMES.get(algorithm, algorithm)
         facts["Dane"] = f"195 568 ogłoszeń sprzedaży (92 967 mieszkań) {_DATA_PERIOD}"
         facts["Miasta"] = ", ".join(CITY_NAMES.values())
         st.html(_facts(facts))

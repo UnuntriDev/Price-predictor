@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.12-slim AS runtime
 
-RUN groupadd --system app && useradd --system --gid app --create-home app
+RUN groupadd --gid 1000 app && useradd --uid 1000 --gid app --create-home app
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
@@ -28,7 +28,8 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY src ./src
 
-USER app
+# Numeric, so Kubernetes can check runAsNonRoot.
+USER 1000:1000
 EXPOSE 7860
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

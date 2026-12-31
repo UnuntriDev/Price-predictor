@@ -3,27 +3,28 @@
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
-# Keys match CityEnum values (lowercase ASCII).
+# Keys match CityEnum values (lowercase ASCII). These are the points the
+# dataset measures ``centreDistance`` from, fitted to its coordinates (they
+# reproduce it to within 10 m). They are up to 2.5 km from the coordinates
+# usually given for these cities, which this table held before.
 CITY_CENTRES: dict[str, tuple[float, float]] = {
-    "warszawa": (52.2297, 21.0122),
-    "krakow": (50.0647, 19.9450),
-    "wroclaw": (51.1079, 17.0385),
-    "poznan": (52.4064, 16.9252),
-    "gdansk": (54.3520, 18.6466),
-    "gdynia": (54.5189, 18.5305),
-    "szczecin": (53.4285, 14.5528),
-    "bydgoszcz": (53.1235, 18.0084),
-    "lublin": (51.2465, 22.5684),
-    "katowice": (50.2649, 19.0238),
-    "bialystok": (53.1325, 23.1688),
-    "lodz": (51.7592, 19.4560),
-    "czestochowa": (50.8118, 19.1203),
-    "radom": (51.4027, 21.1471),
-    "rzeszow": (50.0413, 21.9990),
+    "warszawa": (52.2317, 21.0036),
+    "krakow": (50.0553, 19.9384),
+    "wroclaw": (51.1107, 17.0298),
+    "poznan": (52.4079, 16.9356),
+    "gdansk": (54.3494, 18.6544),
+    "gdynia": (54.5210, 18.5395),
+    "szczecin": (53.4234, 14.5610),
+    "bydgoszcz": (53.1220, 18.0008),
+    "lublin": (51.2477, 22.5677),
+    "katowice": (50.2593, 19.0196),
+    "bialystok": (53.1333, 23.1453),
+    "lodz": (51.7815, 19.4548),
+    "czestochowa": (50.8124, 19.1293),
+    "radom": (51.4030, 21.1424),
+    "rzeszow": (50.0375, 22.0055),
 }
 CITY_NAMES: dict[str, str] = {
     "warszawa": "Warszawa",
@@ -46,13 +47,10 @@ CITY_NAMES: dict[str, str] = {
 
 @dataclass(frozen=True)
 class LocationResolution:
-    """Coordinates the UI feeds into the API request."""
+    """Where the flat is, the way the model sees it: a distance from the centre."""
 
-    latitude: float
-    longitude: float
     centre_distance_km: float
     label: str
-    matched: bool
 
 
 @dataclass(frozen=True)
@@ -172,19 +170,10 @@ DISTRICTS: dict[str, tuple[_KnownPlace, ...]] = {
     ),
 }
 
-# NFKD doesn't decompose 'ł', so handle it manually before stripping marks.
-_POLISH_TRANSLATION = str.maketrans({"ł": "l", "Ł": "l"})
-
 # Sentinels for the district dropdown. Picked to never collide with a
 # real label.
 DISTRICT_CENTRE = "__centre__"
 DISTRICT_OTHER = "__other__"
-
-
-def _normalise_location(text: str) -> str:
-    asciiish = unicodedata.normalize("NFKD", text.casefold().translate(_POLISH_TRANSLATION))
-    no_accents = "".join(ch for ch in asciiish if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]+", " ", no_accents).strip()
 
 
 def _haversine_km(start: tuple[float, float], end: tuple[float, float]) -> float:
@@ -196,53 +185,19 @@ def _haversine_km(start: tuple[float, float], end: tuple[float, float]) -> float
     return 6_371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-def _city_centre_location(city: str) -> LocationResolution:
-    centre = CITY_CENTRES[city]
-    return LocationResolution(
-        latitude=centre[0],
-        longitude=centre[1],
-        centre_distance_km=0.0,
-        label=f"{CITY_NAMES[city]} centrum",
-        matched=True,
-    )
-
-
-def _place_location(city: str, place: _KnownPlace) -> LocationResolution:
-    centre = CITY_CENTRES[city]
-    point = (place.latitude, place.longitude)
-    return LocationResolution(
-        latitude=place.latitude,
-        longitude=place.longitude,
-        centre_distance_km=round(_haversine_km(centre, point), 2),
-        label=place.label,
-        matched=True,
-    )
-
-
-def _resolve_location(city: str, address_or_district: str) -> LocationResolution:
-    query = _normalise_location(address_or_district)
-    if query:
-        for place in DISTRICTS.get(city, ()):
-            if re.search(rf"\b{re.escape(_normalise_location(place.label))}\b", query):
-                return _place_location(city, place)
-        return replace(_city_centre_location(city), matched=False)
-    return _city_centre_location(city)
-
-
 def resolve_from_choice(
-    city: str,
-    district_choice: str,
-    address_hint: str,
+    city: str, district_choice: str, distance_km: float = 0.0
 ) -> LocationResolution:
-    """Turn the chosen district, or the typed address, into coordinates."""
+    """Turn the chosen district, or the distance given for another place, into a location."""
     if district_choice == DISTRICT_CENTRE:
-        return _city_centre_location(city)
+        return LocationResolution(0.0, "centrum")
     if district_choice == DISTRICT_OTHER:
-        return _resolve_location(city, address_hint)
+        return LocationResolution(distance_km, "inna lokalizacja")
 
     for place in DISTRICTS.get(city, ()):
         if place.label == district_choice:
-            return _place_location(city, place)
+            distance = _haversine_km(CITY_CENTRES[city], (place.latitude, place.longitude))
+            return LocationResolution(round(distance, 2), place.label)
 
     # The dropdown is built from DISTRICTS, so this is a bug in the caller.
     msg = f"unknown district {district_choice!r} for city {city!r}"

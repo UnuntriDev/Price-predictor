@@ -8,6 +8,8 @@ from threading import Event
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from price_predictor.domain import (
     CityEnum,
@@ -18,6 +20,7 @@ from price_predictor.domain import (
     PredictionRequest,
     RegistryError,
 )
+from price_predictor.serving.app import create_app
 from price_predictor.serving.predictor import ModelBackedPredictor
 
 _REQUEST = PredictionRequest(
@@ -61,7 +64,9 @@ class _Registry:
         self._fail = fail
         self._fail_get_version = fail_get_version
 
-    def log_and_register(self, model: Any, name: str, metrics: dict[str, float]) -> ModelVersion:
+    def log_and_register(
+        self, model: Any, name: str, metrics: dict[str, float], params: dict[str, Any]
+    ) -> ModelVersion:
         raise NotImplementedError
 
     def transition_stage(self, name: str, version: str, stage: ModelStage) -> ModelVersion:
@@ -75,10 +80,12 @@ class _Registry:
             version="5",
             stage=stage,
             run_id="run-1",
+            metrics={"mae": 85_384.0},
+            params={"algorithm": "xgboost"},
             created_at=datetime(2026, 5, 19, tzinfo=UTC),
         )
 
-    def load_model(self, name: str, stage: ModelStage) -> Any:
+    def load_model(self, name: str, version: str) -> Any:
         if self._fail:
             raise RegistryError("boom")
         return self._model
@@ -146,10 +153,10 @@ class _SlowRegistry(_Registry):
         self.release = Event()
         self.loads = 0
 
-    def load_model(self, name: str, stage: ModelStage) -> Any:
+    def load_model(self, name: str, version: str) -> Any:
         self.loads += 1
         assert self.release.wait(timeout=5)
-        return super().load_model(name, stage)
+        return super().load_model(name, version)
 
 
 def test_warmup_does_not_wait_for_the_registry() -> None:
@@ -177,3 +184,52 @@ def test_concurrent_requests_load_the_model_once() -> None:
         registry.release.set()
         assert {r.result().model_version for r in results} == {"5"}
     assert registry.loads == 1
+
+
+class _PromotingRegistry(_Registry):
+    """Someone promotes the next version right after the API asked which one to serve."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self._served = 5
+
+    def get_version(self, name: str, stage: ModelStage) -> ModelVersion:
+        version = super().get_version(name, stage).model_copy(update={"version": str(self._served)})
+        self._served += 1
+        return version
+
+    def load_model(self, name: str, version: str) -> Any:
+        return _Model(float(version))
+
+
+def test_reported_version_is_the_one_that_was_loaded() -> None:
+    out = ModelBackedPredictor(_PromotingRegistry(), "price-predictor").predict(_REQUEST)
+    assert out.predicted_price == int(out.model_version)
+
+
+def test_loaded_version_is_exported_as_a_metric() -> None:
+    ModelBackedPredictor(_Registry(_Model(1.0)), "price-predictor").predict(_REQUEST)
+    assert REGISTRY.get_sample_value("price_predictor_model_info", {"version": "5"}) == 1.0
+
+
+def test_ready_retries_a_failed_load_without_any_prediction() -> None:
+    registry = _Registry(_Model(1.0), fail=True)
+    pred = ModelBackedPredictor(registry, "price-predictor")
+    client = TestClient(create_app(pred))
+
+    assert client.get("/ready").status_code == 503  # starts a load, which fails
+    assert pred._loading is not None
+    assert pred._loading.exception(timeout=5) is not None
+    registry._fail = False
+    assert client.get("/ready").status_code == 503  # starts the next load
+    pred._loading.result(timeout=5)
+    assert client.get("/ready").status_code == 204
+
+
+def test_health_describes_the_loaded_model_with_its_registry_figures() -> None:
+    pred = ModelBackedPredictor(_Registry(_Model(1.0)), "price-predictor")
+    assert pred.describe_model().metrics == {}
+    pred.predict(_REQUEST)
+    info = pred.describe_model()
+    assert info.metrics == {"mae": 85_384.0}
+    assert info.algorithm == "xgboost"

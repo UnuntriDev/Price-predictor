@@ -26,15 +26,22 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim AS runtime
 
-RUN groupadd --system app && useradd --system --gid app --create-home app
+# LightGBM's wheel loads the system's OpenMP runtime, which slim images lack.
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid app --create-home app
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PP_LOGGING__JSON_OUTPUT=true
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 
-USER app
+# Numeric, so Kubernetes can check runAsNonRoot.
+USER 1000:1000
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

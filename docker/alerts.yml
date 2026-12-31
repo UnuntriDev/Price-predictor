@@ -1,0 +1,41 @@
+# Shown under Alerts in Prometheus and in Grafana. The stack has no
+# Alertmanager, so nothing is sent anywhere: add one to be paged.
+groups:
+  - name: price-predictor
+    rules:
+      - alert: ApiDown
+        expr: up{job="price-predictor-api"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: Prometheus cannot scrape the API.
+
+      - alert: ModelNotLoaded
+        # The gauge exists only after a model has loaded.
+        expr: up{job="price-predictor-api"} == 1 unless on (instance) price_predictor_model_info == 1
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: The API is up but serves no model, so /predict answers 503.
+
+      - alert: HighErrorShare
+        expr: |
+          sum(rate(price_predictor_prediction_requests_total{outcome="error"}[5m]))
+            / sum(rate(price_predictor_prediction_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: More than 5% of predictions failed over 5 minutes.
+
+      - alert: SlowPredictions
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(price_predictor_prediction_latency_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: The slowest 5% of predictions take over a second.

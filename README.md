@@ -16,29 +16,38 @@ deployment.
 
 | | MAE | RMSE | MAPE | R² |
 |---|---:|---:|---:|---:|
-| Model (XGBoost) | **92,139 PLN** | 141,526 PLN | 11.8% | **0.880** |
-| Baseline | 154,929 PLN | | 19.1% | 0.695 |
+| Model (XGBoost) | **91,228 PLN** | 141,267 PLN | 11.3% | **0.878** |
+| Baseline | 150,713 PLN | 220,090 PLN | 18.7% | 0.705 |
 
-The baseline is the median price per m² in the city times the area. The
-median price in the data is 699,000 PLN.
+`make train` prints both rows. The baseline is the median price per m² in
+the city times the area. LightGBM and CatBoost score 88,877 and 89,310
+PLN. The median price in the data is 699,000 PLN.
 
-The data has 195,568 rows but only 92,967 different apartments, because
-the same listing appears in several monthly snapshots. Train,
-calibration and test sets are therefore split by listing (60/20/20). An
-earlier version split by row and reported an MAE of 82,005 PLN, which
-was too good: 63% of its test rows were apartments the model had already
-seen.
+The data has 195,568 rows but only 92,967 different listings: a listing
+appears in several monthly snapshots, and a flat is often listed again
+under a new id. Train, calibration and test sets are therefore split by
+building, so listings that share coordinates stay together (about
+60/20/20). The set is a hash of the building, so new months of data do
+not move earlier listings between sets. Two earlier splits were too
+kind. Split by row, the first model reported an MAE of 82,005 PLN, with
+63% of its test rows being apartments it had already seen. Split by
+listing, the current model reported 85,384 PLN, because re-listed flats
+were on both sides.
 
 ### Limits
 
-- **The interval is wide:** ±23.6% of the estimated price. It covers 89.7%
-  of test prices. Split into ten groups by estimated price, coverage goes
-  from 93% in the middle to 84% for the most expensive tenth.
-- **The data ends in June 2024.** Trained on data up to February 2024
-  and tested on May and June, the MAE rises to 101,063 PLN and the
-  estimates are 71,000 PLN too low on average.
+- **The interval is wide:** ±23.0% of the estimated price. It covers 89.4%
+  of test prices, but only 81.1% for the most expensive tenth of the
+  estimates.
+- **The data ends in June 2024.** `make evaluate` fits the model on the
+  months up to February 2024 and scores May and June: the MAE is 97,062
+  PLN and the estimates are 40,000 PLN too low on average. Fitted on all
+  months, the same listings give 90,980 PLN and 8,000 PLN too low.
 - **Location is coarse.** The model knows the city, the distance to the
   centre and nearby amenities, not the district or the address.
+- **The ground floor is not priced apart.** The data has no floor 0.
+  Ground-floor listings appear to be the ones without a floor, which get
+  the median floor like any other missing value.
 - These are asking prices, not sale prices.
 
 ## How it works
@@ -58,22 +67,31 @@ flowchart LR
    The checksum of the version used here is in `data/raw.dvc`. If Kaggle
    has changed the files, `git diff data/raw.dvc` shows it after the
    download.
-2. `make train` validates the rows, fits the model on 24 features,
+2. `make train` validates the rows, fits the model on the log of the
+   price from 24 features of the listing and the snapshot month,
    calibrates the interval on a separate set and registers the result as
-   one artifact. It also compares the new model with the current one.
+   one artifact, with its parameters and test metrics. It also scores the
+   model now in production on the same test listings and advises
+   promotion only if the new one is at least 1% better.
 3. `make promote` decides which version the API serves. A person runs it.
 4. The API loads that version in the background when it starts.
    `/predict` returns the price and interval, `/health` the model
-   version, `/metrics` request counts and latency.
+   version and its test metrics, `/metrics` request counts and latency.
+   `/ready` answers 503 until the model is loaded, for a load balancer.
 
-`make drift` compares the latest month with the earlier ones and writes
-an Evidently report. It only reports: nothing runs it on a schedule, and
-the demo does not store requests to compare against. For June 2024 it
-finds no drift in any of the 25 columns.
+`make drift` compares the listings that first appear in the latest month
+with those first seen earlier and writes an Evidently report. It exits
+with 1 when a feature or the price drifted, so a scheduler can alert on
+it. Nothing runs it on a schedule here, and the demo does not store
+requests to compare against. For June 2024 it flags the price: the
+median of the new listings is 6.6% higher (725,000 against 680,000 PLN).
+None of the 24 features crosses its threshold (KS 0.1, PSI 0.2, or 10
+points more or fewer missing values).
 
 ## Run it locally
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/) and a
+You need Python 3.12, [uv](https://docs.astral.sh/uv/), GNU make with
+bash (Git Bash on Windows) and a
 [Kaggle API token](https://www.kaggle.com/docs/api). Docker is optional.
 
 ```bash
@@ -90,8 +108,12 @@ Models go to a local SQLite registry. To try another algorithm, run
 back, promote the older version and restart the API.
 
 **With Docker.** `make up` starts the API, the form, MLflow on Postgres,
-MinIO, Prometheus and Grafana. Training runs on the host, so point it at
-that MLflow:
+MinIO, Prometheus and Grafana. Prometheus has four alert rules (API
+down, model not loaded, more than 5% of requests failing, p95 latency
+above 1 s) and Grafana one dashboard for the same figures. There is no
+Alertmanager, so a firing alert shows in Prometheus and notifies nobody.
+`make down` stops the stack and keeps its volumes. Training runs on the
+host, so point it at that MLflow:
 
 ```bash
 make up
@@ -100,20 +122,35 @@ make train
 make promote VERSION=1
 ```
 
-**Checks.** `make check` runs Ruff, mypy in strict mode, the tests and
-the pre-commit hooks. CI runs the same and builds all four Docker images.
+**Checks.** `make check` runs Ruff, mypy in strict mode, the tests
+(coverage must stay at 90%) and the pre-commit hooks. CI runs the same,
+builds all four Docker images and starts each one to see that it
+answers. A weekly job runs pip-audit on the locked dependencies, and
+Dependabot proposes updates.
 
 ## Deployment
 
 The demo is one Docker image on Hugging Face Spaces: Streamlit is public,
 FastAPI is internal, and supervisord runs both. The image contains no
 model. It downloads the promoted version from the MLflow registry on
-DagsHub, so a restart is enough to serve a new model. The metrics shown
-in the form are kept in `streamlit_app.py` for each version, so a new
-version also needs an entry there.
+DagsHub, so a restart is enough to serve a new model. The form shows
+the metrics stored with that version in the registry.
+
+In the images the API logs one JSON object per line, including the
+lines of uvicorn and MLflow. Every request gets an id, taken from
+`X-Request-ID` or generated, which is in its log lines and its response.
+Streamlit and supervisord still write plain text.
+
+The API has no login, rate limit or request-size limit of its own, and
+it serves `/docs` and `/metrics` on the same port. In the demo and in
+the compose stack it listens on 127.0.0.1 or an internal network only.
+To expose it, put a gateway in front that terminates TLS, checks an API
+key, limits the rate and the body size (a request is under 1 KB) and
+forwards only `POST /predict`.
 
 A `v*` tag or a manual run of `deploy-spaces.yml` rebuilds the Space,
-after CI passes on the same commit.
+after CI passes on the same commit. A tag also publishes the API and
+form images to the GitHub container registry.
 
 ## Code
 
@@ -127,7 +164,7 @@ src/price_predictor/
   serving, ui           FastAPI app and Streamlit form
   monitoring            drift check, Evidently report, metrics
 configs/model/          parameters of each algorithm
-scripts/                train.py, promote.py
+scripts/                train.py, evaluate.py, promote.py
 docs/decisions/         why it is built this way
 ```
 

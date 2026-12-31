@@ -1,4 +1,4 @@
-"""Frozen scores model. Serialises into MLflow + registry verbatim."""
+"""Frozen scores model; ``as_metrics`` is what goes to MLflow and the registry."""
 
 from __future__ import annotations
 

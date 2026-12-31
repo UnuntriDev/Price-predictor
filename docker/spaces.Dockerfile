@@ -27,11 +27,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.12-slim AS runtime
 
+# libgomp1: LightGBM's wheel loads the system's OpenMP runtime.
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y supervisor \
+    && apt-get install --no-install-recommends -y supervisor libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system app \
-    && useradd --system --gid app --create-home app
+    && groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid app --create-home app
 
 # ADR 0011: the image is model-free. The Space pulls the production
 # model from a REMOTE MLflow registry at startup. Supply these as
@@ -43,7 +44,8 @@ RUN apt-get update \
 # If unset, settings fall back to local sqlite (no model) and the demo
 # serves /predict -> 503 until a registry is configured.
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PP_LOGGING__JSON_OUTPUT=true
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
@@ -51,7 +53,8 @@ COPY src ./src
 COPY docker/supervisord.conf /etc/supervisor/conf.d/price-predictor.conf
 
 RUN chown -R app:app /app
-USER app
+# Numeric, and the UID Hugging Face Spaces expects.
+USER 1000:1000
 EXPOSE 7860
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \

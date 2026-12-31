@@ -11,7 +11,7 @@ from price_predictor.data import PanderaListingValidator, load_listings
 from price_predictor.data.schemas import RawListingSchema
 from price_predictor.domain import DataError
 
-_FIXTURES = Path(__file__).parent.parent.parent / "data" / "kaggle" / "fixtures"
+_FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def test_loader_merges_sales_and_ignores_rent() -> None:

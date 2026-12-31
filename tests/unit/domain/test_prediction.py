@@ -20,8 +20,6 @@ def _req() -> dict[str, object]:
         "city": CityEnum.KRAKOW,
         "square_meters": 55.0,
         "rooms": 3,
-        "latitude": 50.06,
-        "longitude": 19.94,
         "centre_distance_km": 2.0,
         "poi_count": 8,
         "ownership": OwnershipType.COOPERATIVE,
@@ -56,6 +54,8 @@ def test_request_rejects_price_field() -> None:
         ("centre_distance_km", float("inf")),
         ("school_distance_km", 1e300),
         ("ownership", "freehold"),
+        # Offered by the API before, though no listing ever had it.
+        ("property_type", "apartmentBlock"),
         ("city", "berlin"),
     ],
 )

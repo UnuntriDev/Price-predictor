@@ -16,7 +16,7 @@ should need no services. The compose stack should resemble a real setup.
 
 ## Consequences
 
-- `make train` works right after `uv sync`.
+- Training needs no running services: `make data`, then `make train`.
 - The two registries are separate. To train for the API in compose, set
   the variable to `http://localhost:5000`.
 - SQLite allows one writer at a time, which is enough for one person.
