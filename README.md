@@ -46,12 +46,12 @@ explains. Resampling whole groups of linked listings gives a 95% range of
 
 ### Limits
 
-- **The interval is wide:** ±23.0% of the estimated price, and ±25.7% for a
-  request with only the form's fields. For the most expensive tenth of the
-  estimates it covers only 81.1% of test prices, and 79.9% with the form's
-  fields. By city it covers from 84.1% (Katowice) to 95.8% (Radom) on
-  complete data, and from 77.7% (Gdańsk) to 96.1% (Wrocław) with the
-  form's fields.
+- **The interval is wide:** ±23.0% of the estimated price, and ±25.7% if any
+  distance to an amenity is missing, as it always is in the form. For the
+  most expensive tenth of the estimates it covers only 81.3% of test
+  prices, and 79.9% with the form's fields. By city it covers from 84.1%
+  (Katowice) to 95.8% (Radom) on complete data, and from 77.7% (Gdańsk) to
+  96.1% (Wrocław) with the form's fields.
 - **The data ends in June 2024.** `make evaluate` fits the model on the
   months up to February 2024 and scores May and June: the MAE is 97,062
   PLN and the estimates are 40,000 PLN too low on average. Fitted on all

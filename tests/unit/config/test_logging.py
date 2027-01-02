@@ -32,7 +32,8 @@ def test_every_line_is_one_json_object(capsys: pytest.CaptureFixture[str]) -> No
     logging.config.dictConfig(LOGGING_CONFIG)
     configure_logging(LoggingSettings(json_output=True, level="INFO"))
 
-    get_logger("price_predictor.serving").info("model.loaded", version="5")
+    with structlog.contextvars.bound_contextvars(request_id="gw-7f3a"):
+        get_logger("price_predictor.serving").info("model.loaded", version="5")
     logging.getLogger("uvicorn.error").info("Started server process [%d]", 7)
     logging.getLogger("uvicorn.access").info(
         '%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "POST", "/predict", "1.1", 200
@@ -56,6 +57,7 @@ def test_every_line_is_one_json_object(capsys: pytest.CaptureFixture[str]) -> No
     assert lines[4]["level"] == "warning"
     assert "X does not have valid feature names" in lines[4]["event"]
     assert lines[0]["version"] == "5"
+    assert lines[0]["request_id"] == "gw-7f3a"
     assert "ValueError: boom" in lines[3]["exception"]
 
 
