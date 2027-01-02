@@ -12,6 +12,9 @@ deployment.
 **[Try the demo](https://huggingface.co/spaces/Ununtri/price-predictor)**
 (the form is in Polish).
 
+<!-- Kept on the branch "assets": Hugging Face rejects a deploy with plain binary files in its history. -->
+[![The form estimates the price of a flat in Kraków and shows the 90% interval](https://raw.githubusercontent.com/UnuntriDev/Price-predictor/assets/demo.gif)](https://huggingface.co/spaces/Ununtri/price-predictor)
+
 ## Results
 
 | | MAE | RMSE | MAPE | R² | Interval covers |
