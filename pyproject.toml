@@ -134,7 +134,7 @@ strict = true
 warn_unreachable = true
 show_error_codes = true
 pretty = true
-files = ["src"]
+files = ["src", "scripts"]
 
 # Third-party libraries that ship no type information.
 [[tool.mypy.overrides]]

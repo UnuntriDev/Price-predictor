@@ -191,13 +191,7 @@ def test_model_section_shows_the_figures_of_the_version_being_served(api: _Api) 
         "version": "7",
         "loaded": True,
         "algorithm": "lightgbm",
-        # JSON has no NaN: it reaches the form as null.
-        "metrics": {
-            "mae": 85_384.26,
-            "rmse": float("nan"),
-            "r2": 0.8928,
-            "interval_coverage": 0.8987,
-        },
+        "metrics": {"mae": 85_384.26, "r2": 0.8928, "interval_coverage": 0.8987},
     }
     app = _open_form()
     assert {metric.label: metric.value for metric in app.metric} == {

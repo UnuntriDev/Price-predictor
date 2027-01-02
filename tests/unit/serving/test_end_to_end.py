@@ -31,6 +31,8 @@ _OPTIONAL = {
 def predictor() -> ModelBackedPredictor:
     train, calibration, _ = split_listings(make_listings(300))
     model = fit_model(train, calibration, "xgboost", {"n_estimators": 20, "max_depth": 3})
+    # Otherwise the test below could not tell which of the two was used.
+    assert abs(model.form_interval_ratio - model.interval_ratio) > 1e-3
     return ModelBackedPredictor(ServingRegistry(model), "price-predictor")
 
 

@@ -17,10 +17,7 @@ from price_predictor.features import FEATURE_COLUMNS, PriceFeaturePipeline
 # Raw columns the caller supplies, same as the modelled features.
 REQUEST_COLUMNS = FEATURE_COLUMNS
 
-# Columns the model uses and the form does not ask for.
-FORM_OMITS = (
-    "condition",
-    "building_material",
+_AMENITY_DISTANCES = (
     "school_distance_km",
     "clinic_distance_km",
     "post_office_distance_km",
@@ -29,6 +26,8 @@ FORM_OMITS = (
     "college_distance_km",
     "pharmacy_distance_km",
 )
+# Columns the model uses and the form does not ask for.
+FORM_OMITS = ("condition", "building_material", *_AMENITY_DISTANCES)
 
 
 class ConformalModel:
@@ -49,7 +48,8 @@ class ConformalModel:
     def half_width(self, price: npt.NDArray[np.float64], raw: Any) -> npt.NDArray[np.float64]:
         """Half of the 90% interval around each ``price``, in PLN.
 
-        Wider for the rows of ``raw`` that have nothing the form leaves out.
+        Wider for the rows of ``raw`` where any distance to an amenity is
+        missing: of what the form leaves out, the distances matter most.
         """
         ratio: float | None = getattr(self, "interval_ratio", None)
         if ratio is None:
@@ -57,8 +57,8 @@ class ConformalModel:
             return np.full(len(price), self.__dict__["conformal_q"], dtype=np.float64)
         # Version 4 was pickled with one ratio for every request.
         form_ratio: float = getattr(self, "form_interval_ratio", ratio)
-        as_from_form = raw[list(FORM_OMITS)].isna().all(axis=1).to_numpy()
-        return np.where(as_from_form, form_ratio, ratio) * price
+        incomplete = raw[list(_AMENITY_DISTANCES)].isna().any(axis=1).to_numpy()
+        return np.where(incomplete, form_ratio, ratio) * price
 
     def _features(self, raw: Any) -> Any:
         # A request has no month and is priced at the latest one. Rows of a

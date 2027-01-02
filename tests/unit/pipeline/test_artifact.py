@@ -37,13 +37,15 @@ def test_half_width_grows_with_the_price() -> None:
     assert list(model.half_width(_PRICES, _raw(2))) == [100_000, 500_000]
 
 
-def test_interval_is_wider_without_what_the_form_leaves_out() -> None:
+def test_interval_is_wider_when_a_distance_is_missing() -> None:
     model = ConformalModel(_FeatureStub(), _EstimatorStub(), 0.25, 0.5)
-    raw = _raw(3).astype(object)
+    raw = _raw(4).astype(object)
     raw.loc[0, list(FORM_OMITS)] = None
-    raw.loc[1, "condition"] = None  # Also missing in most listings of the complete data.
-    prices = np.full(3, 400_000.0)
-    assert list(model.half_width(prices, raw)) == [200_000, 100_000, 100_000]
+    raw.loc[1, "school_distance_km"] = None
+    # Missing in most listings of the complete data, so its interval allows for them.
+    raw.loc[2, ["condition", "building_material"]] = None
+    prices = np.full(4, 400_000.0)
+    assert list(model.half_width(prices, raw)) == [200_000, 200_000, 100_000, 100_000]
 
 
 def test_model_registered_before_the_form_ratio_has_one_ratio() -> None:

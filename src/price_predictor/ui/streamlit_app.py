@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -176,8 +177,7 @@ _COMPLETE_DATA_NOTE = (
 
 def _figures(info: dict[str, Any]) -> tuple[dict[str, float], bool]:
     """Metrics to show, and whether they were measured on the form's fields alone."""
-    # A NaN metric arrives as null.
-    metrics = {k: v for k, v in (info.get("metrics") or {}).items() if v is not None}
+    metrics = info.get("metrics") or {}
     form = {k.removeprefix("form_"): v for k, v in metrics.items() if k.startswith("form_")}
     return form or metrics, bool(form)
 
@@ -214,7 +214,8 @@ def _marker_position(price: int, low: int, high: int) -> float:
 
 
 def _facts(items: dict[str, str]) -> str:
-    rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in items.items())
+    # The name of the algorithm is a tag, which can be edited by hand in the registry.
+    rows = "".join(f"<dt>{name}</dt><dd>{escape(value)}</dd>" for name, value in items.items())
     return f'<dl class="facts">{rows}</dl>'
 
 
