@@ -10,32 +10,36 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
-from threading import Lock, Thread
+from threading import Lock, Semaphore, Thread
 from typing import Any
 
+import numpy as np
 import polars as pl
 
 from price_predictor.config import get_logger
 from price_predictor.domain import (
     ModelNotLoadedError,
     ModelStage,
+    ModelVersion,
     PredictionRequest,
     PredictionResult,
 )
 from price_predictor.features import FEATURE_COLUMNS
+from price_predictor.monitoring.metrics import MODEL_INFO
 from price_predictor.registry.ports import ModelRegistry
 from price_predictor.serving.schemas import ModelInfo
 
 _log = get_logger(__name__)
 
-# Below the UI's 30 s request timeout, so users see the 503 message.
-_LOAD_TIMEOUT_SECONDS = 20.0
+# A quarter of the server's 40 worker threads. If every request waited for a
+# loading model, the next ones would queue for a thread, past their own timeout.
+_MAX_WAITING = 10
 
 
 @dataclass(frozen=True, slots=True)
 class _Loaded:
     model: Any
-    version: str
+    version: ModelVersion
 
 
 class ModelBackedPredictor:
@@ -46,7 +50,7 @@ class ModelBackedPredictor:
         registry: ModelRegistry,
         model_name: str,
         stage: ModelStage = ModelStage.PRODUCTION,
-        load_timeout: float = _LOAD_TIMEOUT_SECONDS,
+        load_timeout: float = 20.0,
     ) -> None:
         self._registry = registry
         self._model_name = model_name
@@ -55,17 +59,21 @@ class ModelBackedPredictor:
         self._loaded: _Loaded | None = None
         self._loading: Future[_Loaded] | None = None
         self._lock = Lock()
+        self._waiting = Semaphore(_MAX_WAITING)
 
     def _load(self, result: Future[_Loaded]) -> None:
         try:
-            model = self._registry.load_model(self._model_name, self._stage)
-            version = self._registry.get_version(self._model_name, self._stage).version
+            # One lookup, then that exact version: a promotion landing in
+            # between must not relabel the model that was loaded.
+            version = self._registry.get_version(self._model_name, self._stage)
+            model = self._registry.load_model(self._model_name, version.version)
         except Exception as exc:
             _log.warning("model.load_failed", name=self._model_name, error=str(exc))
             result.set_exception(exc)
             return
         self._loaded = _Loaded(model=model, version=version)
-        _log.info("model.loaded", name=self._model_name, version=version)
+        MODEL_INFO.labels(version=version.version).set(1)
+        _log.info("model.loaded", name=self._model_name, version=version.version)
         result.set_result(self._loaded)
 
     def _start_loading(self) -> Future[_Loaded]:
@@ -82,8 +90,9 @@ class ModelBackedPredictor:
         if self._loaded is not None:
             return self._loaded
         loading = self._start_loading()
+        may_wait = self._waiting.acquire(blocking=False)
         try:
-            return loading.result(timeout=self._load_timeout)
+            return loading.result(timeout=self._load_timeout if may_wait else 0)
         except Exception as exc:
             target = f"'{self._model_name}'@{self._stage}"
             if loading.done():
@@ -91,14 +100,25 @@ class ModelBackedPredictor:
             else:
                 msg = f"{target} is still loading, try again in a moment"
             raise ModelNotLoadedError(msg) from exc
+        finally:
+            if may_wait:
+                self._waiting.release()
 
     def describe_model(self) -> ModelInfo:
         """Read state for ``/health`` (never raises)."""
+        version = self._loaded.version if self._loaded is not None else None
+        params = version.params if version else {}
         return ModelInfo(
             name=self._model_name,
-            version=self._loaded.version if self._loaded is not None else "",
+            version=version.version if version else "",
             stage=self._stage,
-            loaded=self._loaded is not None,
+            loaded=version is not None,
+            metrics=version.metrics if version else {},
+            algorithm=params.get("algorithm"),
+            # Tags can be edited by hand in the registry; a bad one is not shown.
+            rows=int(params["rows"]) if params.get("rows", "").isdecimal() else None,
+            first_month=params.get("first_month"),
+            last_month=params.get("last_month"),
         )
 
     def warmup(self) -> None:
@@ -113,11 +133,15 @@ class ModelBackedPredictor:
         for col in FEATURE_COLUMNS:
             value = getattr(request, col)
             row[col] = [value.value if isinstance(value, Enum) else value]
-        frame = pl.DataFrame(row)
+        raw = pl.DataFrame(row).to_pandas()
 
-        point = round(float(model.predict(frame.to_pandas())[0]))
+        point = round(float(model.predict(raw)[0]))
         half_width = getattr(model, "half_width", None)
-        half = half_width(point) if half_width is not None else None
+        half = (
+            float(half_width(np.array([point], dtype=np.float64), raw)[0])
+            if half_width is not None
+            else None
+        )
         low = round(point - half) if half is not None else None
         high = round(point + half) if half is not None else None
 
@@ -126,6 +150,6 @@ class ModelBackedPredictor:
             interval_low=max(low, 0) if low is not None else None,
             interval_high=high,
             model_name=self._model_name,
-            model_version=loaded.version,
+            model_version=loaded.version.version,
             predicted_at=datetime.now(UTC),
         )

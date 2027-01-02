@@ -23,7 +23,7 @@ _OptDist = Annotated[float | None, Field(default=None, ge=0.0, le=constants.DIST
 class PredictionRequest(BaseModel):
     """What a caller sends to ``/predict``."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     city: CityEnum
     property_type: PropertyType | None = None
@@ -37,8 +37,26 @@ class PredictionRequest(BaseModel):
     ]
     floor_count: Annotated[int | None, Field(default=None, ge=0, le=constants.FLOOR_MAX)]
     build_year: Annotated[int | None, Field(default=None, ge=constants.BUILD_YEAR_MIN)]
-    latitude: Annotated[float, Field(ge=constants.LATITUDE_MIN, le=constants.LATITUDE_MAX)]
-    longitude: Annotated[float, Field(ge=constants.LONGITUDE_MIN, le=constants.LONGITUDE_MAX)]
+    # Not model inputs: the location reaches the model as the city and the
+    # distance from its centre. Still accepted, so that existing callers work.
+    latitude: Annotated[
+        float | None,
+        Field(
+            default=None,
+            ge=constants.LATITUDE_MIN,
+            le=constants.LATITUDE_MAX,
+            deprecated=True,
+        ),
+    ]
+    longitude: Annotated[
+        float | None,
+        Field(
+            default=None,
+            ge=constants.LONGITUDE_MIN,
+            le=constants.LONGITUDE_MAX,
+            deprecated=True,
+        ),
+    ]
     centre_distance_km: Annotated[float, Field(ge=0.0, le=constants.DISTANCE_KM_MAX)]
     poi_count: Annotated[int, Field(ge=0, le=constants.POI_COUNT_MAX)]
     school_distance_km: _OptDist
@@ -61,6 +79,18 @@ class PredictionRequest(BaseModel):
     def _build_year_not_future(self) -> Self:
         """No build years past today."""
         validate_build_year_not_future(self.build_year)
+        return self
+
+    @model_validator(mode="after")
+    def _floor_within_building(self) -> Self:
+        """No floor above the top one."""
+        if (
+            self.floor is not None
+            and self.floor_count is not None
+            and self.floor > self.floor_count
+        ):
+            msg = f"floor {self.floor} exceeds floor_count {self.floor_count}"
+            raise ValueError(msg)
         return self
 
 

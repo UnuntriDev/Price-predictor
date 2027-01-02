@@ -21,4 +21,5 @@ class ModelVersion(BaseModel):
     stage: ModelStage = ModelStage.NONE
     run_id: NonEmptyStr
     metrics: Annotated[dict[str, float], Field(default_factory=dict)]
+    params: Annotated[dict[str, str], Field(default_factory=dict)]
     created_at: datetime

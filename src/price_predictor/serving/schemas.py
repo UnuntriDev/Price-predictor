@@ -14,6 +14,13 @@ class ModelInfo(BaseModel):
     version: str
     stage: ModelStage
     loaded: bool
+    # From the registry, so the form shows the figures of this very version.
+    metrics: dict[str, float] = {}
+    # None for a version registered without them.
+    algorithm: str | None = None
+    rows: int | None = None
+    first_month: str | None = None
+    last_month: str | None = None
 
 
 class HealthResponse(BaseModel):
@@ -24,4 +31,4 @@ class HealthResponse(BaseModel):
 
     status: str
     version: str
-    model_info: ModelInfo | None = None
+    model_info: ModelInfo

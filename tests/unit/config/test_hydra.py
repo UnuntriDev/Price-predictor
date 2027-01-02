@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from price_predictor.config import compose_config
+from price_predictor.config.hydra import compose_config
 from price_predictor.domain import TrainingError
 from price_predictor.training import build_estimator
 

@@ -1,0 +1,39 @@
+name: Dependency audit
+
+# Known vulnerabilities in the locked runtime dependencies. Separate from
+# CI: a new advisory must not block an unrelated change or a deploy.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [uv.lock, pyproject.toml, .github/workflows/audit.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: pip-audit on uv.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.11.8"
+
+      - name: Audit what the images install
+        run: |
+          uv export --frozen --no-default-groups --group ui --no-emit-project --format requirements-txt -o requirements.txt
+          # Only advisories without a fixed version; delete a line once there is one.
+          ignore=(
+            # lightgbm: a crafted model file. Loading a model runs its code anyway (ADR 0011).
+            --ignore-vuln CVE-2026-92786
+            # pillow: ImageMath on a crafted image. Nothing here opens user images.
+            --ignore-vuln CVE-2026-137940
+          )
+          uvx pip-audit --requirement requirements.txt --require-hashes --disable-pip "${ignore[@]}"

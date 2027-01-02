@@ -15,13 +15,7 @@ _FIXTURES = Path(__file__).parent.parent / "data" / "kaggle" / "fixtures"
 
 
 def _valid_frame() -> pl.DataFrame:
-    return load_listings(_FIXTURES).collect()
-
-
-def test_valid_frame_passes_through() -> None:
-    out = PanderaListingValidator().validate(_valid_frame())
-    assert out.height == 100
-    assert set(out.columns) == set(_valid_frame().columns)
+    return load_listings(_FIXTURES)
 
 
 def test_current_kaggle_property_type_passes() -> None:

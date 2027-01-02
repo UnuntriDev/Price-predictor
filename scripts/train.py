@@ -12,7 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from price_predictor.config import compose_config, configure_logging, get_settings
+from price_predictor.config import configure_logging, get_settings
+from price_predictor.config.hydra import compose_config
 from price_predictor.data import load_listings
 from price_predictor.domain import PricePredictorError
 from price_predictor.pipeline import run_training
@@ -29,14 +30,12 @@ def main() -> int:
 
     try:
         cfg = compose_config(sys.argv[1:])
-        frame = load_listings(raw_dir).collect()
-        if frame.is_empty():
-            sys.stdout.write(f"[train] no listings under {raw_dir}; run `make data` first\n")
-            return 2
+        frame = load_listings(raw_dir)
         result = run_training(
             frame,
             registry,
             model_name=settings.api.model_name,
+            stage=settings.api.model_stage,
             estimator_name=str(cfg.model.name),
             estimator_params=dict(cfg.model.params),
         )
@@ -44,12 +43,23 @@ def main() -> int:
         sys.stdout.write(f"[train] failed: {exc}\n")
         return 2
 
+    metrics = result.metrics
+    advice = (
+        "promote. To serve it"
+        if result.recommendation.should_promote
+        else "hold. If you decide to serve it anyway"
+    )
     sys.stdout.write(
         f"[train] {result.model_version.name} v{result.model_version.version} | "
-        f"MAE={result.report.mae:.0f} R2={result.report.r2:.3f} | "
-        f"interval +-{result.interval_ratio:.1%} covers {result.interval_coverage:.1%} | "
-        f"{result.recommendation.reason}\n"
-        f"[train] to serve it: make promote VERSION={result.model_version.version}\n"
+        f"MAE={metrics['mae']:.0f} (baseline {metrics['baseline_mae']:.0f}) "
+        f"MAPE={metrics['mape']:.1%} R2={metrics['r2']:.3f} | "
+        f"interval +-{metrics['interval_ratio']:.1%} covers {metrics['interval_coverage']:.1%} "
+        f"({metrics['interval_coverage_top_decile']:.1%} of the dearest tenth)\n"
+        f"[train] with only what the form asks for: MAE={metrics['form_mae']:.0f}, "
+        f"interval +-{metrics['form_interval_ratio']:.1%} "
+        f"covers {metrics['form_interval_coverage']:.1%}\n"
+        f"[train] {result.recommendation.reason}\n"
+        f"[train] advice: {advice}: make promote VERSION={result.model_version.version}\n"
     )
     return 0
 

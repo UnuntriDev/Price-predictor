@@ -32,7 +32,6 @@ class PropertyType(StrEnum):
     """``type`` column, often missing."""
 
     APARTMENT_BUILDING = "apartmentBuilding"
-    APARTMENT_BLOCK = "apartmentBlock"
     BLOCK_OF_FLATS = "blockOfFlats"
     TENEMENT = "tenement"
 

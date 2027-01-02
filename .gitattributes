@@ -1,5 +1,5 @@
 # Normalise all text to LF in the repo and working tree.
-# Critical for Linux Docker images (shell entrypoints, supervisord.conf)
+# Critical for Linux Docker images (supervisord.conf)
 # and for `ruff format --check` parity between Windows dev and CI.
 * text=auto eol=lf
 

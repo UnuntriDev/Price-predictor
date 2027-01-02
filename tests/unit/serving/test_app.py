@@ -9,6 +9,7 @@ from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from price_predictor.config.settings import MLflowSettings
 from price_predictor.domain import (
@@ -38,6 +39,12 @@ _PAYLOAD = {
 
 
 class _OkPredictor:
+    def warmup(self) -> None:
+        pass
+
+    def describe_model(self) -> ModelInfo:
+        return ModelInfo(name="price-predictor", version="3", stage="production", loaded=True)
+
     def predict(self, request: PredictionRequest) -> PredictionResult:
         assert isinstance(request, PredictionRequest)
         return PredictionResult(
@@ -48,40 +55,9 @@ class _OkPredictor:
         )
 
 
-class _UnavailablePredictor:
+class _UnavailablePredictor(_OkPredictor):
     def predict(self, request: PredictionRequest) -> PredictionResult:
         raise ModelNotLoadedError("no production model")
-
-
-class _DescribingPredictor(_OkPredictor):
-    def describe_model(self) -> ModelInfo:
-        return ModelInfo(
-            name="price-predictor",
-            version="3",
-            stage="production",
-            loaded=True,
-        )
-
-
-def test_health_ok() -> None:
-    resp = TestClient(create_app(_OkPredictor())).get("/health")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    # Plain PredictorService without describe_model -> no model_info.
-    assert body["model_info"] is None
-
-
-def test_health_exposes_model_info_when_predictor_supports_it() -> None:
-    resp = TestClient(create_app(_DescribingPredictor())).get("/health")
-    assert resp.status_code == 200
-    info = resp.json()["model_info"]
-    assert info == {
-        "name": "price-predictor",
-        "version": "3",
-        "stage": "production",
-        "loaded": True,
-    }
 
 
 def test_describe_model_reflects_load_state() -> None:
@@ -128,7 +104,10 @@ def test_predict_rejects_numbers_json_cannot_echo(value: str) -> None:
     assert resp.json()["detail"][0]["loc"] == ["body", "centre_distance_km"]
 
 
-def test_asgi_composition_root_builds_a_live_app() -> None:
+def test_asgi_composition_root_builds_a_live_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Not the default: that is ./mlflow.db, the developer's own registry, and
+    # a newer MLflow client migrates its schema just by opening it.
+    monkeypatch.setenv("PP_MLFLOW__TRACKING_URI", "http://127.0.0.1:1")
     resp = TestClient(get_app()).get("/health")
     assert resp.status_code == 200
 
@@ -168,3 +147,56 @@ def test_health_answers_while_a_prediction_is_running() -> None:
         finally:
             predictor.release.set()
         assert prediction.result().status_code == 200
+
+
+class _BrokenPredictor(_OkPredictor):
+    def predict(self, request: PredictionRequest) -> PredictionResult:
+        raise ValueError("model returned -34140")
+
+
+def test_unexpected_error_is_json_and_hides_the_cause() -> None:
+    client = TestClient(create_app(_BrokenPredictor()), raise_server_exceptions=False)
+    resp = client.post("/predict", json=_PAYLOAD)
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Internal error"}
+
+
+def _sample(name: str, labels: dict[str, str] | None = None) -> float:
+    return REGISTRY.get_sample_value(name, labels or {}) or 0.0
+
+
+def test_rejected_request_is_counted() -> None:
+    # A client sending garbage must not look like no traffic at all.
+    name, labels = "price_predictor_prediction_requests_total", {"outcome": "invalid"}
+    before = _sample(name, labels)
+    TestClient(create_app(_OkPredictor())).post("/predict", json={"city": "warszawa"})
+    assert _sample(name, labels) == before + 1
+
+
+def test_failed_prediction_is_timed() -> None:
+    # Failures are the slow ones: a 503 comes after waiting for the model.
+    name = "price_predictor_prediction_latency_seconds_count"
+    before = _sample(name)
+    TestClient(create_app(_UnavailablePredictor())).post("/predict", json=_PAYLOAD)
+    assert _sample(name) == before + 1
+
+
+def test_unavailable_tells_the_client_when_to_come_back() -> None:
+    resp = TestClient(create_app(_UnavailablePredictor())).post("/predict", json=_PAYLOAD)
+    assert resp.status_code == 503
+    assert int(resp.headers["Retry-After"]) > 0
+
+
+@pytest.mark.parametrize("predictor", [_OkPredictor(), _BrokenPredictor()])
+def test_request_id_from_the_gateway_comes_back_even_on_a_crash(predictor: _OkPredictor) -> None:
+    client = TestClient(create_app(predictor), raise_server_exceptions=False)
+    resp = client.post("/predict", json=_PAYLOAD, headers={"X-Request-ID": "gw-7f3a"})
+    assert resp.headers["X-Request-ID"] == "gw-7f3a"
+
+
+def test_request_without_an_id_gets_one() -> None:
+    first, second = (
+        TestClient(create_app(_OkPredictor())).get("/health").headers["X-Request-ID"]
+        for _ in range(2)
+    )
+    assert first and second and first != second

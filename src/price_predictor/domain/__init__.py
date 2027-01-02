@@ -1,8 +1,8 @@
 """Pure domain layer: Pydantic contracts, enums, and the error hierarchy.
 
 This package has no I/O and no third-party dependencies beyond Pydantic.
-Everything that crosses a module boundary is defined here so the rest of
-the codebase depends on stable contracts rather than each other.
+It holds the request, response and registry contracts, the enums and the
+error hierarchy that the other packages share.
 """
 
 from __future__ import annotations

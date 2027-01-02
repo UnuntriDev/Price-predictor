@@ -1,6 +1,8 @@
 # Read by Streamlit because it sits next to the app script.
 [client]
 toolbarMode = "minimal"
+# Visitors never see a traceback with server paths.
+showErrorDetails = "none"
 
 [theme]
 base = "dark"

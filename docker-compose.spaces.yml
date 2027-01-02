@@ -7,7 +7,8 @@ services:
   app:
     build:
       context: .
-      dockerfile: docker/spaces.Dockerfile
+      dockerfile: docker/Dockerfile
+      target: spaces
     environment:
       # ADR 0011: model is pulled from a REMOTE MLflow registry at
       # startup. Point this at your tracking server; if left at the
@@ -17,4 +18,4 @@ services:
       PP_API__MODEL_NAME: ${PP_API__MODEL_NAME:-price-predictor}
       PP_API__MODEL_STAGE: ${PP_API__MODEL_STAGE:-production}
     ports:
-      - "7860:7860"
+      - "127.0.0.1:7860:7860"

@@ -1,0 +1,39 @@
+# Run by CI: promtool test rules alerts_test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Every valid request fails, among many rejected ones. Counted in the
+  # total, the rejected ones once kept the share under the threshold.
+  - interval: 1m
+    input_series:
+      - series: price_predictor_prediction_requests_total{outcome="ok"}
+        values: "0x20"
+      - series: price_predictor_prediction_requests_total{outcome="error"}
+        values: "0+4x20"
+      - series: price_predictor_prediction_requests_total{outcome="invalid"}
+        values: "0+100x20"
+    alert_rule_test:
+      - alertname: HighErrorShare
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: More than 5% of valid requests got no price over 5 minutes.
+
+  # Rejected requests alone are the client's mistake.
+  - interval: 1m
+    input_series:
+      - series: price_predictor_prediction_requests_total{outcome="ok"}
+        values: "0+4x20"
+      - series: price_predictor_prediction_requests_total{outcome="error"}
+        values: "0x20"
+      - series: price_predictor_prediction_requests_total{outcome="invalid"}
+        values: "0+100x20"
+    alert_rule_test:
+      - alertname: HighErrorShare
+        eval_time: 15m
+        exp_alerts: []

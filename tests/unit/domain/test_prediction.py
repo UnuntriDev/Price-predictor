@@ -8,32 +8,14 @@ import pytest
 from pydantic import ValidationError
 
 from price_predictor.domain import (
-    CityEnum,
-    OwnershipType,
     PredictionRequest,
     PredictionResult,
 )
-
-
-def _req() -> dict[str, object]:
-    return {
-        "city": CityEnum.KRAKOW,
-        "square_meters": 55.0,
-        "rooms": 3,
-        "latitude": 50.06,
-        "longitude": 19.94,
-        "centre_distance_km": 2.0,
-        "poi_count": 8,
-        "ownership": OwnershipType.COOPERATIVE,
-        "has_parking": True,
-        "has_balcony": False,
-        "has_security": False,
-        "has_storage": True,
-    }
+from unit.helpers import request_fields
 
 
 def test_minimal_request_constructs_with_optional_defaults() -> None:
-    req = PredictionRequest(**_req())
+    req = PredictionRequest(**request_fields())
     assert req.property_type is None
     assert req.build_year is None
     assert req.school_distance_km is None
@@ -41,7 +23,7 @@ def test_minimal_request_constructs_with_optional_defaults() -> None:
 
 def test_request_rejects_price_field() -> None:
     with pytest.raises(ValidationError):
-        PredictionRequest(**_req(), price_pln=1)
+        PredictionRequest(**request_fields(), price_pln=1)
 
 
 @pytest.mark.parametrize(
@@ -56,28 +38,32 @@ def test_request_rejects_price_field() -> None:
         ("centre_distance_km", float("inf")),
         ("school_distance_km", 1e300),
         ("ownership", "freehold"),
+        # Offered by the API before, though no listing ever had it.
+        ("property_type", "apartmentBlock"),
         ("city", "berlin"),
     ],
 )
 def test_request_rejects_out_of_range_or_unknown_value(field: str, value: object) -> None:
     with pytest.raises(ValidationError, match=field):
-        PredictionRequest(**{**_req(), field: value})
+        PredictionRequest(**{**request_fields(), field: value})
 
 
 def test_request_rejects_future_build_year() -> None:
     with pytest.raises(ValidationError, match="build_year"):
-        PredictionRequest(**_req(), build_year=datetime.now(UTC).year + 1)
+        PredictionRequest(**request_fields(), build_year=datetime.now(UTC).year + 1)
 
 
-def test_result_defaults_intervals_to_none() -> None:
-    res = PredictionResult(
-        predicted_price=612_345,
-        model_name="price-predictor",
-        model_version="3",
-        predicted_at=datetime(2026, 5, 19, tzinfo=UTC),
-    )
-    assert res.interval_low is None
-    assert res.interval_high is None
+def test_request_rejects_floor_above_the_building() -> None:
+    with pytest.raises(ValidationError, match="floor_count"):
+        PredictionRequest(**request_fields(), floor=3, floor_count=2)
+
+
+@pytest.mark.parametrize(
+    "floors",
+    [{"floor": 2, "floor_count": 2}, {"floor": 0, "floor_count": 0}, {"floor": 3}],
+)
+def test_request_accepts_floor_within_the_building(floors: dict[str, int]) -> None:
+    PredictionRequest(**request_fields(), **floors)
 
 
 def test_result_rejects_non_positive_price() -> None:

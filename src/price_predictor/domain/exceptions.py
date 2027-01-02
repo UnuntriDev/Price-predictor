@@ -40,4 +40,4 @@ class ModelNotLoadedError(ServingError):
 
 
 class MonitoringError(PricePredictorError):
-    """Drift detection or metrics emission failed."""
+    """Drift check or report generation failed."""
