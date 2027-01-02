@@ -48,7 +48,7 @@ ui = ["streamlit>=1.57"]
 drift = ["evidently>=0.7,<0.8"]  # the Report API changed in 0.4, 0.6 and 0.7
 dev = [
     # CLI tools for `make data`, not imported by the package
-    "dvc[s3]>=3.55",
+    "dvc[s3]>=3.68.0",
     "kaggle>=1.6",
     "ruff>=0.7",
     "mypy>=1.13",
