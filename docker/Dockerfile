@@ -3,7 +3,7 @@
 # the last stage: Hugging Face builds this file without a target.
 # Pinned by digest, so that Hugging Face builds the bases CI tested. uv has a
 # stage of its own because Dependabot reads only FROM lines.
-FROM ghcr.io/astral-sh/uv:0.11.8@sha256:3b7b60a81d3c57ef471703e5c83fd4aaa33abcd403596fb22ab07db85ae91347 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS base
 
 FROM base AS builder
