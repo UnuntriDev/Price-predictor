@@ -33,7 +33,7 @@ dependencies = [
     "mlflow>=3,<4",  # log_model(name=...) is MLflow 3
     # --- serving ---
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
+    "uvicorn[standard]>=0.58.0",
     # --- monitoring ---
     "prometheus-client>=0.21",
 ]
