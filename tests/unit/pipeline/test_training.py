@@ -207,7 +207,7 @@ class _AlwaysTheSamePrice:
     def predict(self, raw: Any) -> np.ndarray[Any, Any]:
         return np.full(len(raw), 300_000.0)
 
-    def half_width(self, price: Any) -> float:
+    def half_width(self, price: Any, raw: Any) -> float:
         return 0.0
 
 
@@ -251,7 +251,7 @@ class _KnowsThePrice:
     def predict(self, raw: Any) -> np.ndarray[Any, Any]:
         return raw["price_pln"].to_numpy().astype(np.float64)
 
-    def half_width(self, price: Any) -> float:
+    def half_width(self, price: Any, raw: Any) -> float:
         return 0.0
 
 
@@ -328,7 +328,7 @@ class _RemembersItsRows:
         self.asked = pl.from_pandas(raw)
         return np.where(raw["id"].isin(self._ids), raw["price_pln"], 5_000_000.0)
 
-    def half_width(self, price: Any) -> float:
+    def half_width(self, price: Any, raw: Any) -> float:
         return 0.0
 
 
@@ -456,7 +456,9 @@ def test_form_metrics_score_flats_without_what_the_form_leaves_out() -> None:
         estimator_params={"n_estimators": 80, "max_depth": 3, "verbosity": 0},
     ).metrics
     assert metrics["form_mae"] > 1.5 * metrics["mae"]
-    assert metrics["form_interval_coverage"] < metrics["interval_coverage"]
+    # Its interval is sized on such flats too. One ratio for all covered too few of them.
+    assert metrics["form_interval_ratio"] > 1.5 * metrics["interval_ratio"]
+    assert metrics["form_interval_coverage"] > 0.8
 
 
 def test_baseline_is_the_citys_median_price_per_metre() -> None:

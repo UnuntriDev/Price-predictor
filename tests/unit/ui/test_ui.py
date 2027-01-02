@@ -18,7 +18,7 @@ from streamlit.testing.v1 import AppTest
 
 from price_predictor.domain import CityEnum, OwnershipType, PredictionRequest, PropertyType
 from price_predictor.features import FEATURE_COLUMNS
-from price_predictor.pipeline.training import FORM_OMITS
+from price_predictor.pipeline.artifact import FORM_OMITS
 from price_predictor.serving.schemas import HealthResponse
 from price_predictor.ui import streamlit_app
 from price_predictor.ui.locations import (

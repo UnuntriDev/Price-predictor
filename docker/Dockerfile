@@ -50,6 +50,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PP_LOGGING__JSON_OUTPUT=true
 
 WORKDIR /app
+# Only the folder itself: without PP_MLFLOW__TRACKING_URI MLflow creates its
+# sqlite file there, and the API does not start if it cannot.
+RUN chown app:app /app
 
 # ---------------------------------------------------------------------------
 FROM runtime AS api
@@ -119,8 +122,6 @@ COPY --from=package /package /app/.venv/lib/python3.12/site-packages
 COPY src ./src
 COPY docker/supervisord.conf /etc/supervisor/conf.d/price-predictor.conf
 
-# Only the folder itself: the sqlite fallback creates its file there.
-RUN chown app:app /app
 # Numeric, and the UID Hugging Face Spaces expects.
 USER 1000:1000
 EXPOSE 7860

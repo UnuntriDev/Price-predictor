@@ -22,7 +22,7 @@ from price_predictor.data import PanderaListingValidator
 from price_predictor.domain import ModelNotFoundError, ModelStage, TrainingError
 from price_predictor.domain.model_version import ModelVersion
 from price_predictor.features import CATEGORICAL_COLUMNS, PriceFeaturePipeline
-from price_predictor.pipeline.artifact import ConformalModel
+from price_predictor.pipeline.artifact import FORM_OMITS, ConformalModel
 from price_predictor.registry.ports import ModelRegistry
 from price_predictor.registry.promotion import (
     PromotionRecommendation,
@@ -45,19 +45,6 @@ _MIN_COMPARED_ROWS = 4_000
 
 # Registered with a version: tells whether its folds can be worked out again.
 _SPLIT = "by building, hashed"
-
-# Columns the model uses and the form does not ask for.
-FORM_OMITS = (
-    "condition",
-    "building_material",
-    "school_distance_km",
-    "clinic_distance_km",
-    "post_office_distance_km",
-    "kindergarten_distance_km",
-    "restaurant_distance_km",
-    "college_distance_km",
-    "pharmacy_distance_km",
-)
 
 _PLACE = pl.concat_str(
     "city",
@@ -143,7 +130,11 @@ def fit_model(
     estimator_name: str,
     estimator_params: dict[str, Any],
 ) -> ConformalModel:
-    """Fit on ``train``, size the interval on ``calibration``."""
+    """Fit on ``train``, size the intervals on ``calibration``.
+
+    One for complete data and one for requests with only the form's fields,
+    which are priced less accurately.
+    """
     features = PriceFeaturePipeline().fit(train)
 
     def _xy(frame: pl.DataFrame) -> tuple[Any, Any]:
@@ -176,14 +167,20 @@ def fit_model(
         inverse_func=np.exp,
     )
     estimator.fit(*_xy(train))
-    return ConformalModel(features, estimator, conformal_ratio(estimator, *_xy(calibration)))
+    return ConformalModel(
+        features,
+        estimator,
+        conformal_ratio(estimator, *_xy(calibration)),
+        conformal_ratio(estimator, *_xy(_as_from_form(calibration))),
+    )
 
 
 def score_model(model: Any, test: pl.DataFrame) -> dict[str, float]:
     """Score any registered version on ``test``, each row at its own month."""
     actual = test["price_pln"].to_numpy().astype(np.float64)
-    point = np.asarray(model.predict(test.to_pandas()), dtype=np.float64)
-    covered = np.abs(actual - point) <= model.half_width(point)
+    raw = test.to_pandas()
+    point = np.asarray(model.predict(raw), dtype=np.float64)
+    covered = np.abs(actual - point) <= model.half_width(point, raw)
     # The interval is a share of the estimate; it fits the dearest flats worst.
     dearest = point >= np.quantile(point, 0.9)
     return {
@@ -321,6 +318,7 @@ def run_training(
         **score_model(model, test),
         **{f"form_{name}": value for name, value in form_metrics.items()},
         "interval_ratio": model.interval_ratio,
+        "form_interval_ratio": model.form_interval_ratio,
         **_baseline(train, test),
     }
     version = registry.log_and_register(

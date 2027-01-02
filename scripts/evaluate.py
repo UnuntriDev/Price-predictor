@@ -17,7 +17,7 @@ import polars as pl
 from price_predictor.config import configure_logging, get_settings
 from price_predictor.config.hydra import compose_config
 from price_predictor.data import PanderaListingValidator, load_listings
-from price_predictor.domain import PricePredictorError
+from price_predictor.domain import PricePredictorError, TrainingError
 from price_predictor.pipeline import fit_model, score_model, split_listings
 
 # Months left out between training and test, so the test is a real look ahead.
@@ -47,10 +47,12 @@ def main() -> int:
         train, calibration, test = split_listings(frame)
         test = test.filter(pl.col("snapshot_month") >= first_test)
         past = pl.col("snapshot_month") <= last_train
+        past_train, past_calibration = train.filter(past), calibration.filter(past)
+        if any(fold.is_empty() for fold in (past_train, past_calibration, test)):
+            msg = f"too few listings up to {last_train} or from {first_test}"
+            raise TrainingError(msg)
         name, params = str(cfg.model.name), dict(cfg.model.params)
-        stale = score_model(
-            fit_model(train.filter(past), calibration.filter(past), name, params), test
-        )
+        stale = score_model(fit_model(past_train, past_calibration, name, params), test)
         fresh = score_model(fit_model(train, calibration, name, params), test)
     except PricePredictorError as exc:
         sys.stdout.write(f"[evaluate] failed: {exc}\n")

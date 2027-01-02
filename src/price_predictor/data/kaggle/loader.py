@@ -98,8 +98,8 @@ def load_listings(raw_dir: Path) -> pl.DataFrame:
                 .rename(_RENAME)
                 .with_columns(
                     *[_yes_no_to_bool(col) for col in _BOOL_COLUMNS],
-                    # A price written as "nan" is missing, not a number.
-                    pl.col("price_pln").fill_nan(None),
+                    # "nan" in a file is a missing value, not a number.
+                    pl.col(pl.Float64).fill_nan(None),
                     pl.lit(f"{year}-{month}").alias("snapshot_month"),
                 )
                 .select(*_RENAME.values(), "snapshot_month")

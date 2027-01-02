@@ -17,7 +17,7 @@ deployment.
 | | MAE | RMSE | MAPE | R² | Interval covers |
 |---|---:|---:|---:|---:|---:|
 | XGBoost, complete data | **91,228 PLN** | 141,267 PLN | 11.3% | **0.878** | 89.4% |
-| XGBoost, only the form's fields | **103,572 PLN** | 156,498 PLN | 13.1% | **0.851** | 85.7% |
+| XGBoost, only the form's fields | **103,572 PLN** | 156,498 PLN | 13.1% | **0.851** | 89.1% |
 | Baseline | 150,713 PLN | 220,090 PLN | 18.6% | 0.705 | – |
 
 All three are measured on the same 46,408 test rows. The baseline is the
@@ -29,7 +29,7 @@ the distances to seven kinds of amenities. The second row leaves them
 out, so it is closer to what the form gives. It still assumes the exact
 distance to the centre and the exact number of amenities nearby. In a
 simulation with that number left at the form's default of 20, the MAE is
-about 112,000 PLN and the interval covers 83.3%.
+about 112,000 PLN and the interval covers 87.1%.
 
 XGBoost is the default by choice, not because it scores best. With
 complete data LightGBM has an MAE of 88,877 PLN (2.6% lower) and CatBoost
@@ -46,10 +46,12 @@ explains. Resampling whole groups of linked listings gives a 95% range of
 
 ### Limits
 
-- **The interval is wide:** ±23.0% of the estimated price. For the most
-  expensive tenth of the estimates it covers only 81.1% of test prices,
-  and 75.8% with the form's fields. By city, on complete data, it covers
-  from 84.1% (Katowice) to 95.8% (Radom).
+- **The interval is wide:** ±23.0% of the estimated price, and ±25.7% for a
+  request with only the form's fields. For the most expensive tenth of the
+  estimates it covers only 81.1% of test prices, and 79.9% with the form's
+  fields. By city it covers from 84.1% (Katowice) to 95.8% (Radom) on
+  complete data, and from 77.7% (Gdańsk) to 96.1% (Wrocław) with the
+  form's fields.
 - **The data ends in June 2024.** `make evaluate` fits the model on the
   months up to February 2024 and scores May and June: the MAE is 97,062
   PLN and the estimates are 40,000 PLN too low on average. Fitted on all

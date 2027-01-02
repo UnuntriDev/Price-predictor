@@ -56,7 +56,8 @@ def main() -> int:
         f"interval +-{metrics['interval_ratio']:.1%} covers {metrics['interval_coverage']:.1%} "
         f"({metrics['interval_coverage_top_decile']:.1%} of the dearest tenth)\n"
         f"[train] with only what the form asks for: MAE={metrics['form_mae']:.0f}, "
-        f"interval covers {metrics['form_interval_coverage']:.1%}\n"
+        f"interval +-{metrics['form_interval_ratio']:.1%} "
+        f"covers {metrics['form_interval_coverage']:.1%}\n"
         f"[train] {result.recommendation.reason}\n"
         f"[train] advice: {advice}: make promote VERSION={result.model_version.version}\n"
     )

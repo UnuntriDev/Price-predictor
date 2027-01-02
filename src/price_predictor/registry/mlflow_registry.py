@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -50,8 +51,12 @@ class MLflowModelRegistry:
             if not key.startswith(_METRIC_TAG_PREFIX):
                 continue
             try:
-                metrics[key.removeprefix(_METRIC_TAG_PREFIX)] = float(value)
+                number = float(value)
             except (TypeError, ValueError):
+                number = math.nan
+            if math.isfinite(number):
+                metrics[key.removeprefix(_METRIC_TAG_PREFIX)] = number
+            else:
                 _log.warning("registry.metric_tag_invalid", key=key, value=value)
         return metrics
 

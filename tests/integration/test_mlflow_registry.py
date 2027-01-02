@@ -104,8 +104,8 @@ def test_promotion_that_lost_a_race_fails_instead_of_reporting_success(
 def test_the_projects_own_artifact_survives_the_registry(registry: MLflowModelRegistry) -> None:
     # MLflow 3.19 writes sklearn models with skops by default and refuses
     # classes it does not know, which is every class of this project.
-    artifact = ConformalModel(PriceFeaturePipeline(), _model(1.0), interval_ratio=0.22)
+    artifact = ConformalModel(PriceFeaturePipeline(), _model(1.0), 0.22, 0.26)
     version = registry.log_and_register(artifact, "price-test", {"mae": 1.0}, {})
     loaded = registry.load_model("price-test", version.version)
     assert isinstance(loaded, ConformalModel)
-    assert loaded.half_width(100.0) == pytest.approx(22.0)
+    assert (loaded.interval_ratio, loaded.form_interval_ratio) == (0.22, 0.26)

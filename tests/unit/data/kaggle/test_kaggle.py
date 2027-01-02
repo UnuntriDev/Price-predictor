@@ -52,11 +52,14 @@ def test_column_empty_for_a_whole_month_loads_as_missing(tmp_path: Path) -> None
     assert june["college_distance_km"].null_count() == 40
 
 
-def test_price_written_as_nan_is_a_missing_price(tmp_path: Path) -> None:
-    # As a number NaN turned the median into NaN, and the drift job saw no change in prices.
-    _copy_with_broken_june(tmp_path, "price", "price", "nan")
+@pytest.mark.parametrize(
+    ("column", "name"), [("price", "price_pln"), ("centreDistance", "centre_distance_km")]
+)
+def test_number_written_as_nan_is_missing(column: str, name: str, tmp_path: Path) -> None:
+    # As a number, one NaN hid any change in its column from the drift job.
+    _copy_with_broken_june(tmp_path, column, column, "nan")
     june = load_listings(tmp_path).filter(pl.col("snapshot_month") == "2024-06")
-    assert june["price_pln"].null_count() == 40
+    assert june[name].null_count() == 40
 
 
 def test_price_with_a_decimal_point_is_still_a_whole_price(tmp_path: Path) -> None:

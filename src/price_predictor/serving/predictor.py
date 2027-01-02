@@ -13,6 +13,7 @@ from enum import Enum
 from threading import Lock, Semaphore, Thread
 from typing import Any
 
+import numpy as np
 import polars as pl
 
 from price_predictor.config import get_logger
@@ -132,11 +133,15 @@ class ModelBackedPredictor:
         for col in FEATURE_COLUMNS:
             value = getattr(request, col)
             row[col] = [value.value if isinstance(value, Enum) else value]
-        frame = pl.DataFrame(row)
+        raw = pl.DataFrame(row).to_pandas()
 
-        point = round(float(model.predict(frame.to_pandas())[0]))
+        point = round(float(model.predict(raw)[0]))
         half_width = getattr(model, "half_width", None)
-        half = half_width(point) if half_width is not None else None
+        half = (
+            float(half_width(np.array([point], dtype=np.float64), raw)[0])
+            if half_width is not None
+            else None
+        )
         low = round(point - half) if half is not None else None
         high = round(point + half) if half is not None else None
 

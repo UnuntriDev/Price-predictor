@@ -74,7 +74,8 @@ jobs:
           # dev dependencies; this is the only place that proves the image
           # itself has what it imports.
           - image: api
-            check: "import urllib.request as u, xgboost, lightgbm, catboost; u.urlopen('http://127.0.0.1:8000/health')"
+            # The last part: without a registry address MLflow creates its database in /app.
+            check: "import urllib.request as u, xgboost, lightgbm, catboost; u.urlopen('http://127.0.0.1:8000/health'); open('/app/mlflow.db', 'a').close()"
           - image: ui
             check: "import price_predictor.ui.streamlit_app, importlib.util as i; assert not i.find_spec('xgboost')"
           - image: spaces

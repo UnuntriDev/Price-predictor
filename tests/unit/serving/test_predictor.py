@@ -49,7 +49,7 @@ class _Model:
 
 
 class _IntervalModel(_Model):
-    def half_width(self, price: float) -> float:
+    def half_width(self, price: Any, raw: Any) -> Any:
         return 0.05 * price
 
 
@@ -69,8 +69,8 @@ def test_predict_uses_conformal_band_when_present() -> None:
 
 
 class _FixedWidthModel(_Model):
-    def half_width(self, price: float) -> float:
-        return 205_008.0
+    def half_width(self, price: Any, raw: Any) -> Any:
+        return 0 * price + 205_008.0
 
 
 def test_interval_of_a_cheap_flat_stops_at_zero() -> None:

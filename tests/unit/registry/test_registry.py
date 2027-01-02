@@ -49,6 +49,9 @@ def test_to_domain_extracts_metrics_from_model_version_tags() -> None:
         tags={
             "metric.mae": "123.45",
             "metric.r2": 0.67,
+            # JSON has neither: /health would answer with a null its own schema forbids.
+            "metric.rmse": "nan",
+            "metric.mape": "inf",
             "param.algorithm": "xgboost",
             "owner": "ml",
         },

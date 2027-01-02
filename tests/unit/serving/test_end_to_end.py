@@ -34,11 +34,18 @@ def predictor() -> ModelBackedPredictor:
     return ModelBackedPredictor(ServingRegistry(model), "price-predictor")
 
 
-@pytest.mark.parametrize("optional", [{}, _OPTIONAL], ids=["required only", "every field"])
-def test_request_is_priced_with_an_interval(
-    predictor: ModelBackedPredictor, optional: dict[str, object]
+@pytest.mark.parametrize(
+    ("optional", "ratio"),
+    [({}, "form_interval_ratio"), (_OPTIONAL, "interval_ratio")],
+    ids=["required only", "every field"],
+)
+def test_request_is_priced_with_the_interval_for_its_fields(
+    predictor: ModelBackedPredictor, optional: dict[str, object], ratio: str
 ) -> None:
     result = predictor.predict(PredictionRequest(**request_fields(), **optional))
     assert result.interval_low is not None
     assert result.interval_high is not None
     assert 0 < result.interval_low < result.predicted_price < result.interval_high
+    assert predictor._loaded is not None
+    share = result.interval_high / result.predicted_price - 1
+    assert share == pytest.approx(getattr(predictor._loaded.model, ratio), abs=1e-4)
