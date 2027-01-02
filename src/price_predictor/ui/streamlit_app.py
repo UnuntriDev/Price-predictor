@@ -12,13 +12,16 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.error
 import urllib.request
+from base64 import b64encode
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import streamlit as st
 
@@ -33,6 +36,8 @@ from price_predictor.ui.locations import (
 
 API_URL = os.environ.get("PP_INTERNAL_API_URL", "http://127.0.0.1:8000")
 _TIMEOUT = 30
+# Most prices take a fraction of a second, too short to see that a new one has come.
+_MIN_WAIT_S = 2.0
 
 _PROPERTY_TYPES: dict[str, str] = {
     "": "Nie wiem",
@@ -242,7 +247,7 @@ def _summary(payload: dict[str, Any], location: LocationResolution) -> dict[str,
 
 def _location_section() -> tuple[str, LocationResolution]:
     with st.container(key="section-location"):
-        st.header("Lokalizacja", anchor=False)
+        st.header("Lokalizacja", anchor=False, icon=":material/location_on:")
         left, right = st.columns(2)
         city = left.selectbox("Miasto", list(CITY_NAMES), format_func=CITY_NAMES.__getitem__)
         districts = [place.label for place in DISTRICTS[city]]
@@ -272,7 +277,7 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
     city, location = _location_section()
 
     with st.container(key="section-flat"):
-        st.header("Parametry mieszkania", anchor=False)
+        st.header("Parametry mieszkania", anchor=False, icon=":material/home:")
         left, right = st.columns(2)
         square_meters = left.number_input("Powierzchnia (m²)", 25.0, 150.0, 55.0, step=1.0)
         rooms = right.number_input("Liczba pokoi", 1, 10, 3, step=1)
@@ -290,7 +295,7 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
         )
 
     with st.container(key="section-building"):
-        st.header("Parametry budynku", anchor=False)
+        st.header("Parametry budynku", anchor=False, icon=":material/apartment:")
         left, right = st.columns(2)
         build_year = left.number_input("Rok budowy", 1850, 2024, 2010, step=1)
         floor_count = right.number_input("Liczba pięter w budynku", 1, 30, 5, step=1)
@@ -314,7 +319,7 @@ def _form() -> tuple[dict[str, Any], LocationResolution, bool]:
         )
 
     with st.container(key="section-amenities"):
-        st.header("Udogodnienia", anchor=False)
+        st.header("Udogodnienia", anchor=False, icon=":material/checklist:")
         with st.container(horizontal=True, gap="xsmall"):
             amenities = {
                 key: st.checkbox(label, value=key == "has_balcony", width="content")
@@ -356,6 +361,7 @@ def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
             request.update(
                 payload=payload,
                 summary=_summary(payload, location),
+                show_at=time.monotonic() + _MIN_WAIT_S,
                 answer=ThreadPoolExecutor(max_workers=1).submit(_call_predict, payload),
             )
         result = request["answer"].result()
@@ -368,12 +374,41 @@ def _predict(payload: dict[str, Any], location: LocationResolution) -> None:
             "data_period": _data_period(info),
             "figures": _figures(info),
         }
+        time.sleep(max(0.0, request["show_at"] - time.monotonic()))
     except Exception as exc:  # Anything not caught here would leave the button disabled.
         if not isinstance(exc, _REQUEST_ERRORS):
             logging.getLogger(__name__).exception("prediction failed")
         outcome = {"error": _error_message(exc)}
     st.session_state["outcome"] = outcome
     st.session_state["request"] = None
+
+
+def _skeleton(*, scroll: bool) -> None:
+    """The shape of the result while it is being worked out; keep it like ``_show_result``.
+
+    ``scroll`` moves the page to it: it is below the form and may be out of sight.
+    """
+    script = (
+        "<script>document.querySelector('.st-key-result').scrollIntoView({behavior: "
+        "matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});"
+        # The browser runs a script again only if its text has changed.
+        f"// {uuid4()}\n</script>"
+    )
+    fact = '<dt><i style="width: 80px"></i></dt><dd><i style="width: 160px"></i></dd>'
+    st.html(
+        '<div class="skeleton"><div>'
+        '<p class="note" role="status">Obliczam cenę…</p>'
+        '<p class="price"><i style="width: 45%"></i></p>'
+        '<p class="note"><i style="width: 65%"></i></p></div>'
+        '<div class="interval"><p class="note"><i style="width: 30%"></i></p>'
+        '<div class="range"></div>'
+        '<div class="range-ends"><i style="width: 80px"></i><i style="width: 80px"></i></div>'
+        '<p class="note"><i style="width: 100%"></i><i style="width: 60%"></i></p></div>'
+        f'<dl class="facts">{fact * 4}</dl>'
+        '<p class="note"><i style="width: 100%"></i><i style="width: 20%"></i></p></div>'
+        f"{script if scroll else ''}",
+        unsafe_allow_javascript=scroll,
+    )
 
 
 def _coverage_note(metrics: dict[str, float], for_form: bool) -> str:
@@ -487,47 +522,50 @@ def main() -> None:
     st.set_page_config(
         page_title="PricePredictor: szacunkowe ceny mieszkań",
         page_icon=here / "favicon.svg",
-        layout="wide",
+        layout="centered",
     )
     st.html(here / "style.css")
-    st.title("PricePredictor", anchor=False)
+    # As an image: st.html removes inline SVG.
+    logo = b64encode((here / "favicon.svg").read_bytes()).decode()
     st.html(
+        f'<h1><img src="data:image/svg+xml;base64,{logo}" alt="">PricePredictor</h1>'
         '<p class="lead">Sprawdź szacunkową cenę ofertową mieszkania '
         "w jednym z 15 polskich miast.</p>"
     )
 
     pending = st.session_state.get("request") is not None
-    form, side = st.columns([8, 5], gap="large")
-    with form:
-        payload, location, valid = _form()
-        # Disabled while a request runs, so one click sends one request.
-        st.button(
-            "Obliczam cenę…" if pending else "Oszacuj cenę mieszkania",
-            key="submit",
-            type="primary",
-            width="stretch",
-            disabled=pending or not valid,
-            on_click=_start_prediction,
-        )
-    outcome = st.session_state.get("outcome")
-    # st.empty drops the previous content as soon as the spinner replaces it.
-    with side, st.container(key="result"), st.empty():
-        if pending:
-            with st.spinner("Obliczam cenę…"):
-                _predict(payload, location)
-            st.rerun()
-        with st.container():
-            if outcome is None:
-                st.caption(
-                    ":material/calculate: Tu pojawi się szacunkowa cena, gdy wyślesz formularz."
-                )
-            elif "error" in outcome:
-                st.error(outcome["error"])
-                st.caption("Wpisane dane zostały w formularzu.")
-            else:
-                _show_result(outcome, payload)
+    payload, location, valid = _form()
+    # Disabled while a request runs, so one click sends one request.
+    st.button(
+        "Obliczam cenę…" if pending else "Oszacuj cenę mieszkania",
+        key="submit",
+        type="primary",
+        width="stretch",
+        disabled=pending or not valid,
+        on_click=_start_prediction,
+    )
+    outcome: dict[str, Any] = st.session_state.get("outcome") or {}
+    # Always there, so that the section below keeps its place and stays open.
+    with st.container():
+        if pending or outcome:
+            # st.empty drops the previous content as soon as the skeleton replaces it.
+            with st.container(key="result"), st.empty():
+                if pending:
+                    # Empty until the request is sent, so a later run does not scroll again.
+                    _skeleton(scroll=not st.session_state["request"])
+                else:
+                    with st.container():
+                        if "error" in outcome:
+                            st.error(outcome["error"])
+                            st.caption("Wpisane dane zostały w formularzu.")
+                        else:
+                            _show_result(outcome, payload)
     with st.container(key="about"):
         _about_model()
+    # Last, because it waits: everything above is on the page by then.
+    if pending:
+        _predict(payload, location)
+        st.rerun()
 
 
 if __name__ == "__main__":

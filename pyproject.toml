@@ -43,7 +43,7 @@ Repository = "https://github.com/UnuntriDev/Price-predictor"
 
 [dependency-groups]
 # The form's image installs this group alone, without the ML libraries.
-ui = ["streamlit>=1.57"]
+ui = ["streamlit>=1.63"]  # icons in st.header
 # `make drift`, on the host only.
 drift = ["evidently>=0.7,<0.8"]  # the Report API changed in 0.4, 0.6 and 0.7
 dev = [

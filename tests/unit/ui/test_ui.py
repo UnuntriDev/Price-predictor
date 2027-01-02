@@ -9,7 +9,6 @@ import urllib.error
 import urllib.request
 from email.message import Message
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -108,12 +107,20 @@ class _Api:
 def api(monkeypatch: pytest.MonkeyPatch) -> _Api:
     fake = _Api()
     monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(streamlit_app, "_MIN_WAIT_S", 0.0)
     st.cache_data.clear()  # /health is cached across sessions, so across tests too.
     return fake
 
 
+# Run as a script file, the form would be a second module that monkeypatch cannot reach.
+def _page() -> None:
+    from price_predictor.ui.streamlit_app import main
+
+    main()
+
+
 def _open_form() -> AppTest:
-    return AppTest.from_file(str(Path(streamlit_app.__file__)), default_timeout=20).run()
+    return AppTest.from_function(_page, default_timeout=20).run()
 
 
 def test_failed_request_keeps_the_form_and_allows_a_retry(api: _Api) -> None:
@@ -167,6 +174,68 @@ def test_change_made_during_a_request_does_not_lose_the_price(api: _Api) -> None
     assert "847\u00a0000" in _html(app)
     assert not app.button(key="submit").disabled
     assert len(api.payloads) == 1
+
+
+def test_page_moves_to_the_result_once_per_request(
+    api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scripts: list[str] = []
+    html = st.html
+
+    def _record(body: Any, **kwargs: Any) -> Any:
+        if "scrollIntoView" in str(body):
+            scripts.append(body)
+        return html(body, **kwargs)
+
+    monkeypatch.setattr(st, "html", _record)
+    app = _open_form()
+    assert scripts == []
+
+    api.delay = 1.0
+    with pytest.raises(RuntimeError, match="timed out"):
+        app.button(key="submit").click().run(timeout=0.5)
+    assert len(scripts) == 1
+    # A change in the form, while it waits or later, must not pull the page away from it.
+    app.button(key="submit").set_value(False)
+    app.number_input[0].set_value(80.0).run()
+    app.number_input[0].set_value(81.0).run()
+    assert len(scripts) == 1
+
+    app.button(key="submit").click().run()
+    assert len(scripts) == 2
+    # The browser does not run a script again if its text has not changed.
+    assert scripts[0] != scripts[1]
+
+
+def test_nothing_vanishes_from_the_page_during_a_request(
+    api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn: list[str] = []
+    monkeypatch.setattr(streamlit_app, "_skeleton", lambda **_: drawn.append("skeleton"))
+    # Comes second: it may wait for /health.
+    monkeypatch.setattr(streamlit_app, "_about_model", lambda: drawn.append("model"))
+    app = _open_form()
+    drawn.clear()
+    api.delay = 1.0
+    with pytest.raises(RuntimeError, match="timed out"):
+        app.button(key="submit").click().run(timeout=0.5)
+    assert drawn == ["skeleton", "model"]
+
+
+def test_fast_answer_is_held_back_but_an_error_is_not(
+    api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(streamlit_app, "_MIN_WAIT_S", 3.0)
+    app = _open_form()
+    with pytest.raises(RuntimeError, match="timed out"):
+        app.button(key="submit").click().run(timeout=1.0)
+    assert len(api.payloads) == 1
+    assert "outcome" not in app.session_state
+
+    api.status = 503
+    app = _open_form()
+    app.button(key="submit").click().run(timeout=2.5)
+    assert len(app.error) == 1
 
 
 @pytest.mark.parametrize(
