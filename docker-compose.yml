@@ -99,7 +99,7 @@ services:
       - "127.0.0.1:7860:7860"
 
   prometheus:
-    image: prom/prometheus:v3.0.0
+    image: prom/prometheus:v3.17.0
     volumes:
       - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docker/alerts.yml:/etc/prometheus/alerts.yml:ro
