@@ -1,6 +1,6 @@
 [project]
 name = "price-predictor"
-version = "1.1.0"
+version = "1.1.1"
 description = "End-to-end MLOps pipeline for predicting Polish apartment prices from a public Kaggle dataset."
 readme = "README.md"
 license = { file = "LICENSE" }
