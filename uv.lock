@@ -2308,7 +2308,7 @@ dev = [
     { name = "ruff", specifier = ">=0.7" },
 ]
 drift = [{ name = "evidently", specifier = ">=0.7,<0.8" }]
-ui = [{ name = "streamlit", specifier = ">=1.57" }]
+ui = [{ name = "streamlit", specifier = ">=1.63" }]
 
 [[package]]
 name = "prometheus-client"
