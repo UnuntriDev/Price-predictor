@@ -40,7 +40,7 @@ services:
     restart: "no"
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: price_predictor
       POSTGRES_PASSWORD: ${PP_POSTGRES__PASSWORD:-change-me}
